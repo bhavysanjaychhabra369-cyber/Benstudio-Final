@@ -1,0 +1,88 @@
+import { Project } from '../types';
+
+export const allProjects: Project[] = [
+  {
+    name: 'TechCorp Website Redesign',
+    client: 'TechCorp Inc.',
+    budget: '$50,000',
+    status: 'In Progress',
+    color: 'bg-blue-500',
+  },
+  {
+    name: 'E-commerce Platform',
+    client: 'FashionHub',
+    budget: '$120,000',
+    status: 'Completed',
+    color: 'bg-green-500',
+  },
+  {
+    name: 'Mobile App for StartUp',
+    client: 'InnovateX',
+    budget: '$75,000',
+    status: 'On Hold',
+    color: 'bg-yellow-500',
+  },
+  {
+    name: 'Marketing Campaign',
+    client: 'Global Ads',
+    budget: '$25,000',
+    status: 'In Progress',
+    color: 'bg-blue-500',
+  },
+  {
+    name: 'Brand Identity',
+    client: 'New Wave Co.',
+    budget: '$15,000',
+    status: 'Completed',
+    color: 'bg-green-500',
+  },
+  {
+    name: 'Downtown Office Revamp',
+    client: 'Urban Real Estate',
+    budget: '$250,000',
+    status: 'In Progress',
+    color: 'bg-blue-500',
+  },
+  {
+    name: 'Sunset Villa Interior',
+    client: 'Private Client',
+    budget: '$450,000',
+    status: 'Completed',
+    color: 'bg-green-500',
+  },
+  {
+    name: 'Boutique Hotel Lobby',
+    client: 'The Grand Hotel Group',
+    budget: '$180,000',
+    status: 'On Hold',
+    color: 'bg-yellow-500',
+  },
+  {
+    name: 'Minimalist Cafe Design',
+    client: 'Artisan Roast',
+    budget: '$60,000',
+    status: 'In Progress',
+    color: 'bg-blue-500',
+  },
+  {
+    name: 'Luxury Retail Store',
+    client: 'Aperture Watches',
+    budget: '$320,000',
+    status: 'Completed',
+    color: 'bg-green-500',
+  },
+  {
+    name: 'Co-working Space Fit-out',
+    client: 'ConnectHub',
+    budget: '$150,000',
+    status: 'In Progress',
+    color: 'bg-blue-500',
+  },
+  {
+    name: 'Data Analytics Dashboard',
+    client: 'QuantumLeap Analytics',
+    budget: '$95,000',
+    status: 'Completed',
+    color: 'bg-green-500',
+  },
+];
