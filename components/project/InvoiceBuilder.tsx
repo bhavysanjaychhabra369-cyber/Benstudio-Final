@@ -1,8 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Project } from '../../types';
+import { Project, Product } from '../../types';
 import { Invoice, LineItem } from '../../data/invoiceData';
 import Button from '../Button';
-import { Trash2Icon, PlusIcon } from '../icons';
+import { Trash2Icon, PlusIcon, SearchIcon } from '../icons';
+import { useProducts } from '../../hooks/useProducts';
+import { useLocalStorage } from '../../hooks/useLocalStorage';
 
 interface InvoiceBuilderProps {
   project: Project;
@@ -12,6 +14,20 @@ interface InvoiceBuilderProps {
 
 const today = new Date().toISOString().split('T')[0];
 
+const TabButton: React.FC<{ name: string; active: boolean; onClick: () => void }> = ({ name, active, onClick }) => (
+    <button
+        onClick={onClick}
+        className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors focus:outline-none -mb-px ${
+            active
+                ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
+                : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200'
+        }`}
+    >
+        {name}
+    </button>
+);
+
+
 const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCancel }) => {
     const [invoiceData, setInvoiceData] = useState<Omit<Invoice, 'id'>>({
         invoiceNumber: `INV-${Date.now().toString().slice(-4)}`,
@@ -19,9 +35,17 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
         dueDate: '',
         clientName: project.client,
         status: 'Draft',
-        lineItems: [{ id: `li-${Date.now()}`, description: '', quantity: 1, price: 0 }],
+        lineItems: [{ id: `li-${Date.now()}`, description: 'Initial Consultation', quantity: 1, price: 500 }],
         taxRate: 8,
     });
+    
+    type Tab = 'custom' | 'selected' | 'catalogue';
+    const [activeTab, setActiveTab] = useState<Tab>('selected');
+    const [customItem, setCustomItem] = useState({ description: '', quantity: 1, price: 0 });
+    const [catalogueSearch, setCatalogueSearch] = useState('');
+
+    const [selectedProducts] = useLocalStorage<Product[]>(`project-${project.name}-products`, []);
+    const { products: allProducts, loading: productsLoading } = useProducts();
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
@@ -36,20 +60,45 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
             ),
         }));
     };
-
-    const addLineItem = () => {
-        setInvoiceData(prev => ({
-            ...prev,
-            lineItems: [...prev.lineItems, { id: `li-${Date.now()}`, description: '', quantity: 1, price: 0 }],
-        }));
-    };
-
+    
     const removeLineItem = (id: string) => {
         setInvoiceData(prev => ({
             ...prev,
             lineItems: prev.lineItems.filter(item => item.id !== id),
         }));
     };
+    
+    const parsePrice = (price: string): number => {
+        return parseFloat(price.replace(/[^0-9.-]+/g,""));
+    }
+    
+    const addProductAsLineItem = (product: Product) => {
+        const newLineItem: LineItem = {
+            id: `li-${product.id}-${Date.now()}`,
+            description: product.name,
+            quantity: 1,
+            price: parsePrice(product.price),
+        };
+        setInvoiceData(prev => ({
+            ...prev,
+            lineItems: [...prev.lineItems, newLineItem]
+        }));
+    };
+    
+    const handleAddCustomItem = () => {
+        if (!customItem.description || customItem.price <= 0) return;
+        const newItem: LineItem = {
+            id: `li-custom-${Date.now()}`,
+            ...customItem
+        };
+        setInvoiceData(prev => ({ ...prev, lineItems: [...prev.lineItems, newItem] }));
+        setCustomItem({ description: '', quantity: 1, price: 0 }); // Reset form
+    };
+
+    const filteredCatalogue = useMemo(() => {
+        if (!catalogueSearch) return allProducts;
+        return allProducts.filter(p => p.name.toLowerCase().includes(catalogueSearch.toLowerCase()));
+    }, [catalogueSearch, allProducts]);
 
     const { subtotal, taxAmount, total } = useMemo(() => {
         const subtotal = invoiceData.lineItems.reduce((acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.price) || 0), 0);
@@ -104,7 +153,58 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                 <div className="border-t dark:border-gray-700 pt-6">
                     <h3 className="font-semibold text-gray-800 dark:text-gray-200">Bill To:</h3>
                     <p className="text-lg font-bold mt-1">{invoiceData.clientName}</p>
-                    {/* Add more client details if available */}
+                </div>
+
+                {/* Item Adder */}
+                <div className="border border-gray-200 dark:border-gray-700 rounded-xl">
+                    <div className="p-4 border-b border-gray-200 dark:border-gray-700">
+                        <h3 className="text-lg font-semibold">Add Items to Invoice</h3>
+                    </div>
+                    <div className="flex border-b border-gray-200 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-900/50">
+                        <TabButton name="From Project" active={activeTab === 'selected'} onClick={() => setActiveTab('selected')} />
+                        <TabButton name="From Catalogue" active={activeTab === 'catalogue'} onClick={() => setActiveTab('catalogue')} />
+                        <TabButton name="Custom Item" active={activeTab === 'custom'} onClick={() => setActiveTab('custom')} />
+                    </div>
+                    <div className="p-4">
+                        {activeTab === 'custom' && (
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                                <div className="md:col-span-6"><label className="text-xs">Description</label><input type="text" placeholder="Service or Item" value={customItem.description} onChange={e => setCustomItem(p=>({...p, description: e.target.value}))} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/></div>
+                                <div className="md:col-span-2"><label className="text-xs">Qty</label><input type="number" value={customItem.quantity} onChange={e => setCustomItem(p=>({...p, quantity: parseInt(e.target.value)}))} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/></div>
+                                <div className="md:col-span-2"><label className="text-xs">Price</label><input type="number" placeholder="0.00" value={customItem.price || ''} onChange={e => setCustomItem(p=>({...p, price: parseFloat(e.target.value)}))} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/></div>
+                                <div className="md:col-span-2"><Button variant="primary" onClick={handleAddCustomItem} className="w-full py-2"><PlusIcon className="w-4 h-4 mr-1"/>Add</Button></div>
+                            </div>
+                        )}
+                        {activeTab === 'selected' && (
+                            <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                                {selectedProducts.length > 0 ? selectedProducts.map(p => (
+                                    <div key={p.id} className="flex items-center gap-3 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
+                                        <img src={p.imageUrl} alt={p.name} className="w-10 h-10 rounded object-cover"/>
+                                        <p className="flex-grow text-sm font-medium">{p.name}</p>
+                                        <p className="text-sm text-gray-500">{p.price}</p>
+                                        <Button variant="secondary" onClick={() => addProductAsLineItem(p)} className="py-1 px-3 text-xs">Add</Button>
+                                    </div>
+                                )) : <p className="text-sm text-center text-gray-500 py-4">No products selected for this project.</p>}
+                            </div>
+                        )}
+                        {activeTab === 'catalogue' && (
+                             <div>
+                                <div className="relative mb-3">
+                                    <input type="text" placeholder="Search catalogue..." value={catalogueSearch} onChange={e => setCatalogueSearch(e.target.value)} className="w-full pl-9 p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                                    <SearchIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400"/>
+                                </div>
+                                <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
+                                    {productsLoading ? <p>Loading...</p> : filteredCatalogue.map(p => (
+                                         <div key={p.id} className="flex items-center gap-3 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
+                                            <img src={p.imageUrl} alt={p.name} className="w-10 h-10 rounded object-cover"/>
+                                            <p className="flex-grow text-sm font-medium">{p.name}</p>
+                                            <p className="text-sm text-gray-500">{p.price}</p>
+                                            <Button variant="secondary" onClick={() => addProductAsLineItem(p)} className="py-1 px-3 text-xs">Add</Button>
+                                        </div>
+                                    ))}
+                                </div>
+                             </div>
+                        )}
+                    </div>
                 </div>
 
                 {/* Line Items */}
@@ -122,7 +222,7 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                         <tbody>
                             {invoiceData.lineItems.map(item => (
                                 <tr key={item.id} className="border-b dark:border-gray-800">
-                                    <td className="p-2"><input type="text" placeholder="Item description" value={item.description} onChange={e => handleLineItemChange(item.id, 'description', e.target.value)} className="w-full p-2 bg-gray-50 dark:bg-gray-800/50 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/></td>
+                                    <td className="p-2"><input type="text" value={item.description} onChange={e => handleLineItemChange(item.id, 'description', e.target.value)} className="w-full p-2 bg-gray-50 dark:bg-gray-800/50 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/></td>
                                     <td className="p-2"><input type="number" value={item.quantity} onChange={e => handleLineItemChange(item.id, 'quantity', Number(e.target.value))} className="w-full p-2 bg-gray-50 dark:bg-gray-800/50 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/></td>
                                     <td className="p-2"><input type="number" value={item.price} onChange={e => handleLineItemChange(item.id, 'price', Number(e.target.value))} className="w-full p-2 bg-gray-50 dark:bg-gray-800/50 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/></td>
                                     <td className="p-2 text-right font-medium text-gray-800 dark:text-gray-200">{formatCurrency((item.quantity || 0) * (item.price || 0))}</td>
@@ -132,7 +232,6 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                         </tbody>
                     </table>
                 </div>
-                <Button variant="secondary" onClick={addLineItem} className="text-sm"><PlusIcon className="w-4 h-4 mr-1"/> Add Line Item</Button>
 
                 {/* Summary */}
                 <div className="flex justify-end">

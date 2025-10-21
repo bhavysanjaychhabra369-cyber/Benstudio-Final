@@ -6,7 +6,7 @@ interface StepIndicatorProps {
   totalSteps: number;
 }
 
-const steps = ["Project Type", "Details", "Scope", "Finish"];
+const steps = ["Type", "Info", "Timeline", "Goals", "Finish"];
 
 const StepIndicator: React.FC<StepIndicatorProps> = ({ currentStep, totalSteps }) => {
   return (

@@ -3,19 +3,27 @@ import StatCard from './dashboard/StatCard';
 import InfoList from './dashboard/InfoList';
 import ActionCard from './dashboard/ActionCard';
 import { 
-    ActivityIcon, 
     BriefcaseIcon,
-    CreditCardIcon, 
     DollarSignIcon, 
     DocumentIcon,
     RugIcon,
     SofaIcon,
+    CheckSquareIcon,
+    UsersIcon,
 } from './icons';
 import { Project, ActiveView } from '../types';
+import { User } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabaseClient';
 
-const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, onSetActiveView, onNewProject }) => {
+const Dashboard: React.FC<DashboardProps> = ({ user, onSelectProject, onSetActiveView, onNewProject, refreshKey }) => {
     const [greeting, setGreeting] = useState('');
-    const userName = "Alex"; // Placeholder for dynamic user name
+    const [stats, setStats] = useState({
+        totalRevenue: 0,
+        projectsInProgress: 0,
+        completedProjects: 0,
+        totalClients: 0,
+    });
+    const userName = user?.user_metadata?.full_name?.split(' ')[0] || user?.email || "User";
 
     useEffect(() => {
         const getGreeting = () => {
@@ -31,6 +39,38 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, onSetActiveView,
         setGreeting(getGreeting());
     }, []);
 
+    useEffect(() => {
+        const fetchStats = async () => {
+            try {
+                const { data: projects, error } = await supabase
+                    .from('projects')
+                    .select('earnings, status, client');
+                
+                if (error) throw error;
+
+                if (projects) {
+                    const totalRevenue = projects.reduce((sum, p) => sum + (p.earnings || 0), 0);
+                    const projectsInProgress = projects.filter(p => p.status === 'In Progress').length;
+                    const completedProjects = projects.filter(p => p.status === 'Completed').length;
+                    const totalClients = new Set(projects.map(p => p.client)).size;
+                    
+                    setStats({
+                        totalRevenue,
+                        projectsInProgress,
+                        completedProjects,
+                        totalClients
+                    });
+                }
+            } catch (error) {
+                console.error("Error fetching dashboard stats:", error);
+                // In case of an error, stats will remain at their initial 0 values.
+            }
+        };
+
+        fetchStats();
+    }, [refreshKey]);
+
+
     return (
         <>
             <div className="space-y-8">
@@ -45,30 +85,30 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, onSetActiveView,
                         <StatCard 
                             icon={<DollarSignIcon className="w-6 h-6" />} 
                             title="Total Revenue" 
-                            value="$45,231.89" 
-                            change="+20.1% from last month" 
+                            value={stats.totalRevenue.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                            change="All-time project earnings" 
                             trend="up"
                         />
                         <StatCard 
                             icon={<BriefcaseIcon className="w-6 h-6" />} 
                             title="Projects in Motion" 
-                            value="12" 
-                            change="+2 from last month" 
+                            value={stats.projectsInProgress.toString()} 
+                            change="Currently active projects" 
                             trend="up"
                         />
                         <StatCard 
-                            icon={<CreditCardIcon className="w-6 h-6" />} 
-                            title="Sales" 
-                            value="+12,234" 
-                            change="+19% from last month" 
+                            icon={<CheckSquareIcon className="w-6 h-6" />} 
+                            title="Completed Projects" 
+                            value={stats.completedProjects.toString()} 
+                            change="All-time completed" 
                             trend="up"
                         />
                         <StatCard 
-                            icon={<ActivityIcon className="w-6 h-6" />} 
-                            title="Active Now" 
-                            value="+573" 
-                            change="+201 since last hour" 
-                            trend="down"
+                            icon={<UsersIcon className="w-6 h-6" />} 
+                            title="Total Clients" 
+                            value={stats.totalClients.toString()} 
+                            change="Unique clients served" 
+                            trend="up"
                         />
                     </div>
 
@@ -76,7 +116,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, onSetActiveView,
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                         {/* Recent Projects List */}
                         <div className="lg:col-span-2">
-                             <InfoList onItemClick={onSelectProject} onSetActiveView={onSetActiveView} />
+                             <InfoList onItemClick={onSelectProject} onSetActiveView={onSetActiveView} refreshKey={refreshKey} />
                         </div>
 
                         {/* Action Cards */}
@@ -105,9 +145,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onSelectProject, onSetActiveView,
 };
 
 interface DashboardProps {
+    user: User | null;
     onSelectProject: (project: Project) => void;
     onSetActiveView: (view: ActiveView) => void;
     onNewProject: () => void;
+    refreshKey: number;
 }
 
 export default Dashboard;

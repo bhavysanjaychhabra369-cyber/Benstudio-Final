@@ -2,30 +2,14 @@ import React, { useState, useCallback, useMemo } from 'react';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { SparklesIcon, HammerIcon } from './icons';
 import Button from './Button';
-import { sampleProducts, Product } from './catalogue/productData';
+import { Product } from '../../types';
+import { useProducts } from '../../hooks/useProducts';
 import { materialLibrary, Material } from '../data/materialData';
-
-// Helper to fetch an image from a URL and convert it to base64
-const imageUrlToBase64 = async (url: string): Promise<{ base64: string, mimeType: string }> => {
-    // Use a CORS proxy for client-side fetching if needed, but Unsplash headers often allow this.
-    const response = await fetch(url);
-    if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-    }
-    const blob = await response.blob();
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-            const base64data = (reader.result as string).split(',')[1];
-            resolve({ base64: base64data, mimeType: blob.type });
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
-};
+import { imageUrlToBase64 } from '../lib/imageUtils';
 
 const CustomizeExistingFurniture: React.FC = () => {
     const [prompt, setPrompt] = useState('');
+    const { products, loading: productsLoading } = useProducts();
     const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
     const [selectedMaterial, setSelectedMaterial] = useState<Material | null>(null);
     const [generatedImage, setGeneratedImage] = useState<string | null>(null);
@@ -101,7 +85,8 @@ const CustomizeExistingFurniture: React.FC = () => {
                 <div className="lg:col-span-2 space-y-4">
                     <h2 className="text-xl font-bold">1. Select Product</h2>
                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-3 space-y-2 h-[70vh] overflow-y-auto">
-                        {sampleProducts.map(product => (
+                        {productsLoading && <div className="text-center p-4 text-sm">Loading...</div>}
+                        {products.map(product => (
                             <button key={product.id} onClick={() => setSelectedProduct(product)} className={`w-full flex items-center gap-4 p-2 rounded-lg text-left transition-colors ${selectedProduct?.id === product.id ? 'bg-indigo-100 dark:bg-indigo-900/50' : 'hover:bg-gray-100 dark:hover:bg-gray-800'}`}>
                                 <img src={product.imageUrl} alt={product.name} className="w-16 h-16 object-cover rounded-md flex-shrink-0" />
                                 <div>
@@ -147,7 +132,7 @@ const CustomizeExistingFurniture: React.FC = () => {
                                 onChange={(e) => setPrompt(e.target.value)}
                                 rows={2}
                                 placeholder="e.g., Make the legs silver. Add gold accents."
-                                className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                className="w-full p-2 bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-2 focus:ring-indigo-500"
                             />
                         </div>
                         <Button variant="primary" className="w-full text-lg" onClick={generateImage} disabled={isGenerateDisabled}>

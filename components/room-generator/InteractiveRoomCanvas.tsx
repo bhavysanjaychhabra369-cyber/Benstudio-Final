@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { PlacedFurniture } from '../AIRoomGeneratorPage';
-import { Product } from '../catalogue/productData';
+// FIX: Product type should be imported from types.ts, not from productData.ts.
+import { Product } from '../../types';
 import DraggableResizableRotatableItem from './DraggableResizableRotatableItem';
 
 interface InteractiveRoomCanvasProps {

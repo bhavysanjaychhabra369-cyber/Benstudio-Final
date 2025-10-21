@@ -1,19 +1,49 @@
-import React, { useState } from 'react';
-import { sampleProducts } from './catalogue/productData';
+import React, { useState, useMemo } from 'react';
+import { useProducts } from '../../hooks/useProducts';
 import ProductCard from './catalogue/ProductCard';
 import { SearchIcon } from './icons';
-
-const categories = ['All', 'Furniture', 'Lighting', 'Textiles', 'Decor'];
 
 const CataloguePage: React.FC = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [activeCategory, setActiveCategory] = useState('All');
+    const { products, loading, error } = useProducts();
 
-    const filteredProducts = sampleProducts.filter(product => {
-        const matchesCategory = activeCategory === 'All' || product.category === activeCategory;
-        const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase());
-        return matchesCategory && matchesSearch;
-    });
+    const categories = useMemo(() => {
+        if (loading) return ['All'];
+        const uniqueCategories = [...new Set(products.map(p => p.category).filter(Boolean))];
+        return ['All', ...uniqueCategories.sort()];
+    }, [products, loading]);
+
+    const filteredProducts = useMemo(() => {
+        return products.filter(product => {
+            const matchesCategory = activeCategory === 'All' || product.category === activeCategory;
+            const matchesSearch = product.name.toLowerCase().includes(searchTerm.toLowerCase());
+            return matchesCategory && matchesSearch;
+        });
+    }, [products, searchTerm, activeCategory]);
+
+    const renderContent = () => {
+        if (loading) {
+            return <div className="text-center py-20 text-gray-500 dark:text-gray-400">Loading catalogue...</div>;
+        }
+        if (error) {
+            return <div className="text-center py-20 text-red-500">{error}</div>;
+        }
+        if (filteredProducts.length === 0) {
+            return (
+                <div className="text-center py-20 col-span-full">
+                    <p className="text-gray-500 dark:text-gray-400">No products found matching your criteria.</p>
+                </div>
+            );
+        }
+        return (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {filteredProducts.map(product => (
+                    <ProductCard key={product.id} product={product} />
+                ))}
+            </div>
+        );
+    }
 
     return (
         <div>
@@ -53,16 +83,7 @@ const CataloguePage: React.FC = () => {
             </div>
 
             {/* Product Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {filteredProducts.map(product => (
-                    <ProductCard key={product.id} product={product} />
-                ))}
-            </div>
-            {filteredProducts.length === 0 && (
-                <div className="text-center py-20 col-span-full">
-                    <p className="text-gray-500 dark:text-gray-400">No products found matching your criteria.</p>
-                </div>
-            )}
+            {renderContent()}
         </div>
     );
 };

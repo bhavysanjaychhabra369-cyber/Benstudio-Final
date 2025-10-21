@@ -1,5 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { sampleProducts, Product } from './catalogue/productData';
+// FIX: productData.ts does not export sampleProducts or Product type.
+// Product type should be imported from types.ts and products should be fetched with useProducts hook.
+import { Product } from '../types';
+import { useProducts } from '../hooks/useProducts';
 import { SearchIcon, Trash2Icon, XIcon, PackageIcon } from './icons';
 import Button from './Button';
 
@@ -15,6 +18,8 @@ const QuickOrderModal: React.FC<QuickOrderModalProps> = ({ onClose }) => {
     const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [searchResults, setSearchResults] = useState<Product[]>([]);
+    // FIX: useProducts hook to fetch products
+    const { products: sampleProducts } = useProducts();
 
     useEffect(() => {
         if (searchTerm.trim() === '') {
@@ -26,7 +31,7 @@ const QuickOrderModal: React.FC<QuickOrderModalProps> = ({ onClose }) => {
             p.sku.toLowerCase().includes(searchTerm.toLowerCase())
         );
         setSearchResults(results);
-    }, [searchTerm]);
+    }, [searchTerm, sampleProducts]);
 
     const parsePrice = (price: string): number => {
         return parseFloat(price.replace(/[^0-9.-]+/g, ""));
@@ -50,7 +55,8 @@ const QuickOrderModal: React.FC<QuickOrderModalProps> = ({ onClose }) => {
         setSearchResults([]);
     };
 
-    const handleUpdateQuantity = (productId: number, quantity: number) => {
+    // FIX: productId can be string or number based on Product type
+    const handleUpdateQuantity = (productId: string | number, quantity: number) => {
         const newQuantity = Math.max(0, quantity);
         setOrderItems(prevItems =>
             prevItems.map(item =>
@@ -59,7 +65,8 @@ const QuickOrderModal: React.FC<QuickOrderModalProps> = ({ onClose }) => {
         );
     };
 
-    const handleRemoveItem = (productId: number) => {
+    // FIX: productId can be string or number based on Product type
+    const handleRemoveItem = (productId: string | number) => {
         setOrderItems(prevItems => prevItems.filter(item => item.id !== productId));
     };
 

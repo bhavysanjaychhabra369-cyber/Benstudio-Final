@@ -13,6 +13,10 @@ const statusClasses: { [key in Project['status']]: string } = {
     'On Hold': 'bg-yellow-500/10 text-yellow-500 ring-yellow-500/20',
 };
 
+const formatCurrency = (amount: number) => {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount);
+}
+
 const ProjectCard: React.FC<ProjectCardProps> = ({ project, onClick }) => {
     // Stop propagation for the "more options" button to prevent card click
     const handleMoreClick = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -52,7 +56,7 @@ const ProjectCard: React.FC<ProjectCardProps> = ({ project, onClick }) => {
                     <div className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusClasses[project.status]} ring-1 ring-inset ring-current`}>
                         {project.status}
                     </div>
-                    <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{project.budget}</p>
+                    <p className="text-sm font-semibold text-gray-800 dark:text-gray-200">{formatCurrency(project.budget)}</p>
                 </div>
             </div>
             <div className="absolute bottom-0 left-0 w-full h-1 bg-gradient-to-r from-transparent via-indigo-500 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" aria-hidden="true"></div>

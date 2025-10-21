@@ -66,7 +66,8 @@ const CustomFurnitureGenerator: React.FC = () => {
     const [showLoader, setShowLoader] = useState(true);
     const [prompt, setPrompt] = useState('');
     const [referenceImage, setReferenceImage] = useState<{ base64: string; mimeType: string; preview: string } | null>(null);
-    const [generatedImage, setGeneratedImage] = useState<string | null>(null);
+    const [generatedImages, setGeneratedImages] = useState<string[]>([]);
+    const [selectedImage, setSelectedImage] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [estimatedPrice, setEstimatedPrice] = useState(0);
@@ -100,42 +101,56 @@ const CustomFurnitureGenerator: React.FC = () => {
     };
     
     const generateImage = async () => {
-        if (!prompt) {
-            setError('Please enter a prompt to generate an image.');
+        if (!prompt && !referenceImage) {
+            setError('Please describe your vision or upload a reference image.');
             return;
         }
         setIsLoading(true);
         setError(null);
-        setGeneratedImage(null);
+        setGeneratedImages([]);
+        setSelectedImage(null);
 
         try {
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-            const parts: any[] = [{ text: prompt }];
-            if (referenceImage) {
-                parts.unshift({
-                    inlineData: {
-                        data: referenceImage.base64,
-                        mimeType: referenceImage.mimeType,
-                    },
+            const angles = [
+                'a front view',
+                'a three-quarter perspective view',
+                'a side view'
+            ];
+            
+            for (const angle of angles) {
+                let fullPrompt: string;
+                const parts: any[] = [];
+                
+                if (referenceImage) {
+                    parts.push({ inlineData: { data: referenceImage.base64, mimeType: referenceImage.mimeType } });
+                    fullPrompt = `Using the reference image, generate a photorealistic image of the furniture. ${prompt}. Show ${angle} of the result. Isolate the furniture on a plain studio background.`;
+                } else {
+                    fullPrompt = `Generate a photorealistic image showing ${angle} of the following piece of furniture: ${prompt}. Isolate the furniture on a plain studio background.`;
+                }
+                parts.push({ text: fullPrompt });
+
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash-image',
+                    contents: { parts },
+                    config: { responseModalities: [Modality.IMAGE] },
                 });
-            }
-            
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash-image',
-                contents: { parts },
-                config: { responseModalities: [Modality.IMAGE] },
-            });
-            
-            for (const part of response.candidates[0].content.parts) {
-                if (part.inlineData) {
-                    const base64ImageBytes: string = part.inlineData.data;
-                    setGeneratedImage(`data:image/png;base64,${base64ImageBytes}`);
+
+                const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                if (imagePart?.inlineData) {
+                    const imageUrl = `data:image/png;base64,${imagePart.inlineData.data}`;
+                    
+                    setGeneratedImages(prev => [...prev, imageUrl]);
+                    if (!selectedImage) {
+                         setSelectedImage(imageUrl);
+                    }
+                } else {
+                     throw new Error(`The model failed to generate the '${angle}'.`);
                 }
             }
-
-        } catch (err) {
+        } catch (err: any) {
             console.error(err);
-            setError('Failed to generate image. Please check your prompt and try again.');
+            setError(err.message || 'Failed to generate images. Please try again.');
         } finally {
             setIsLoading(false);
         }
@@ -210,7 +225,7 @@ const CustomFurnitureGenerator: React.FC = () => {
                         </div>
                         {error && <p className="text-red-500 text-sm text-center">{error}</p>}
                     </div>
-                     {generatedImage && (
+                     {generatedImages.length > 0 && (
                         <div className="content-enter-animation">
                             <PriceCalculator onPriceChange={setEstimatedPrice} />
                         </div>
@@ -218,24 +233,47 @@ const CustomFurnitureGenerator: React.FC = () => {
                 </div>
 
                 {/* Right column: Output */}
-                <div className="flex items-center justify-center bg-gray-100 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-square">
-                    {isLoading && (
-                        <div className="text-center">
-                             <svg className="animate-spin h-10 w-10 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
-                            <p className="mt-4 text-gray-500 dark:text-gray-400">Generating your design...</p>
-                        </div>
-                    )}
-                    {!isLoading && generatedImage && (
-                         <img src={generatedImage} alt="Generated furniture" className="max-h-full max-w-full rounded-lg object-contain" />
-                    )}
-                    {!isLoading && !generatedImage && (
-                        <div className="text-center text-gray-500 dark:text-gray-400">
-                            <SofaIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
-                            <h3 className="text-xl font-semibold">Your design will appear here</h3>
-                            <p className="mt-1">Fill out the details to get started.</p>
+                <div className="flex flex-col items-center justify-between bg-gray-100 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-square">
+                     <div className="flex-grow w-full flex items-center justify-center relative min-h-0">
+                        {isLoading && generatedImages.length === 0 && (
+                            <div className="text-center">
+                                <svg className="animate-spin h-10 w-10 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                </svg>
+                                <p className="mt-4 text-gray-500 dark:text-gray-400">Generating your design...</p>
+                            </div>
+                        )}
+                        {!isLoading && !selectedImage && (
+                            <div className="text-center text-gray-500 dark:text-gray-400">
+                                <SofaIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
+                                <h3 className="text-xl font-semibold">Your design will appear here</h3>
+                                <p className="mt-1">Fill out the details to get started.</p>
+                            </div>
+                        )}
+                        {selectedImage && (
+                             <img src={selectedImage} alt="Generated furniture" className="max-h-full max-w-full rounded-lg object-contain" />
+                        )}
+                    </div>
+
+                    {generatedImages.length > 0 && (
+                        <div className="flex-shrink-0 pt-4 w-full">
+                            <div className="flex items-center justify-center gap-2 p-2 bg-gray-200/50 dark:bg-black/20 rounded-lg">
+                                {generatedImages.map((image, index) => (
+                                    <button
+                                        key={index}
+                                        onClick={() => setSelectedImage(image)}
+                                        className={`w-16 h-16 rounded-md overflow-hidden border-2 transition-all ${selectedImage === image ? 'border-indigo-500' : 'border-transparent hover:border-gray-400'}`}
+                                    >
+                                        <img src={image} alt={`Angle ${index + 1}`} className="w-full h-full object-cover" />
+                                    </button>
+                                ))}
+                                {isLoading && generatedImages.length < 3 && (
+                                     <div className="w-16 h-16 rounded-md bg-gray-300 dark:bg-gray-700 flex items-center justify-center animate-pulse">
+                                        <svg className="animate-spin h-5 w-5 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                     </div>
+                                 )}
+                            </div>
                         </div>
                     )}
                 </div>

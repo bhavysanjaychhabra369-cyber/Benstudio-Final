@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import MoodboardListPage from './MoodboardListPage';
 import ProjectMoodboard from './ProjectMoodboard';
+import { Project } from '../../types';
 
-const MoodboardFeature: React.FC = () => {
+interface MoodboardFeatureProps {
+    project: Project;
+}
+
+const MoodboardFeature: React.FC<MoodboardFeatureProps> = ({ project }) => {
     const [selectedMoodboard, setSelectedMoodboard] = useState<{ id: string; name: string } | null>(null);
 
     if (selectedMoodboard) {
@@ -15,7 +20,7 @@ const MoodboardFeature: React.FC = () => {
         );
     }
 
-    return <MoodboardListPage onSelectMoodboard={setSelectedMoodboard} />;
+    return <MoodboardListPage project={project} onSelectMoodboard={setSelectedMoodboard} />;
 };
 
 export default MoodboardFeature;

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { sampleProducts, Product } from './catalogue/productData';
+import { Product } from '../types';
+import { useProducts } from '../../hooks/useProducts';
 import { SearchIcon, Trash2Icon } from './icons';
 import Button from './Button';
 
@@ -11,18 +12,19 @@ const BulkOrderingPage: React.FC = () => {
     const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
     const [searchTerm, setSearchTerm] = useState('');
     const [searchResults, setSearchResults] = useState<Product[]>([]);
+    const { products, loading: productsLoading } = useProducts();
 
     useEffect(() => {
         if (searchTerm.trim() === '') {
             setSearchResults([]);
             return;
         }
-        const results = sampleProducts.filter(p =>
+        const results = products.filter(p =>
             p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
             p.sku.toLowerCase().includes(searchTerm.toLowerCase())
         );
         setSearchResults(results);
-    }, [searchTerm]);
+    }, [searchTerm, products]);
     
     const parsePrice = (price: string): number => {
         return parseFloat(price.replace(/[^0-9.-]+/g,""));
@@ -46,7 +48,7 @@ const BulkOrderingPage: React.FC = () => {
         setSearchResults([]);
     };
 
-    const handleUpdateQuantity = (productId: number, quantity: number) => {
+    const handleUpdateQuantity = (productId: string | number, quantity: number) => {
         const newQuantity = Math.max(0, quantity);
         setOrderItems(prevItems =>
             prevItems.map(item =>
@@ -55,7 +57,7 @@ const BulkOrderingPage: React.FC = () => {
         );
     };
 
-    const handleRemoveItem = (productId: number) => {
+    const handleRemoveItem = (productId: string | number) => {
         setOrderItems(prevItems => prevItems.filter(item => item.id !== productId));
     };
 
@@ -81,11 +83,12 @@ const BulkOrderingPage: React.FC = () => {
                         <div className="relative">
                             <input
                                 type="text"
-                                placeholder="Search by product name or SKU..."
+                                placeholder={productsLoading ? "Loading products..." : "Search by product name or SKU..."}
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 className="w-full pl-10 pr-4 py-3 bg-white dark:bg-gray-900/50 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
                                 aria-label="Search products"
+                                disabled={productsLoading}
                             />
                             <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                         </div>

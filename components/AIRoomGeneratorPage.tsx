@@ -4,11 +4,14 @@ import Button from './Button';
 import { SparklesIcon, CheckIcon, VideoIcon, ChevronRightIcon } from './icons';
 import InteractiveRoomCanvas from './room-generator/InteractiveRoomCanvas';
 import ObjectLibrary from './room-generator/ObjectLibrary';
-import { Product } from './catalogue/productData';
+import { Product } from '../types';
+import { useProducts } from '../../hooks/useProducts';
+import { imageUrlToBase64 } from '../lib/imageUtils';
+
 
 export type PlacedFurniture = {
     id: string;
-    productId: number;
+    productId: string | number;
     imageUrl: string;
     x: number;
     y: number;
@@ -41,6 +44,35 @@ const Stepper: React.FC<{ currentStep: Step }> = ({ currentStep }) => {
     );
 };
 
+const getPlacementDescription = (item: PlacedFurniture, containerWidth: number, containerHeight: number): string => {
+    const centerX = item.x + item.width / 2;
+    const centerY = item.y + item.height / 2;
+
+    let horizontal = '';
+    if (centerX < containerWidth * 0.35) {
+        horizontal = 'on the left side';
+    } else if (centerX > containerWidth * 0.65) {
+        horizontal = 'on the right side';
+    } else {
+        horizontal = 'in the center';
+    }
+
+    let vertical = '';
+    if (centerY < containerHeight * 0.4) {
+        vertical = 'towards the back';
+    } else if (centerY > containerHeight * 0.7) {
+        vertical = 'in the foreground';
+    } else {
+        vertical = 'in the middle';
+    }
+    
+    if (horizontal === 'in the center' && vertical === 'in the middle') {
+        return 'in the center of the room';
+    }
+    
+    return `${horizontal}, ${vertical} of the room`;
+}
+
 
 const AIRoomGeneratorPage: React.FC = () => {
     const [step, setStep] = useState<Step>(1);
@@ -59,6 +91,7 @@ const AIRoomGeneratorPage: React.FC = () => {
     const [loadingState, setLoadingState] = useState<{ room: boolean; scene: boolean; video: boolean; videoStatus: string }>({ room: false, scene: false, video: false, videoStatus: '' });
     const [error, setError] = useState<string | null>(null);
     const [hasApiKey, setHasApiKey] = useState(false);
+    const { products, loading: productsLoading } = useProducts();
 
     useEffect(() => {
         const checkKey = async () => {
@@ -83,7 +116,7 @@ const AIRoomGeneratorPage: React.FC = () => {
             const base64ImageBytes = response.generatedImages[0].image.imageBytes;
             setRoomImage(`data:image/jpeg;base64,${base64ImageBytes}`);
             setStep(2);
-        } catch (e) {
+        } catch (e: unknown) {
             console.error(e);
             setError("Failed to generate the room. Please try again.");
         } finally {
@@ -93,61 +126,55 @@ const AIRoomGeneratorPage: React.FC = () => {
 
     const handleGenerateScene = async () => {
         if (!roomImage || !canvasContainerRef.current) {
-            setError("Cannot generate scene without a room or canvas.");
+            setError("Cannot generate scene without a base room image.");
             return;
         }
         setError(null);
         setLoadingState(s => ({ ...s, scene: true }));
 
         try {
-            // 1. Create a layout image from the current canvas state
-            const canvas = document.createElement('canvas');
-            const container = canvasContainerRef.current;
-            canvas.width = container.clientWidth * 2; // Render at 2x for better quality
-            canvas.height = container.clientHeight * 2;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) throw new Error("Could not get canvas context");
-            
-            const bgImg = new Image();
-            bgImg.src = roomImage;
-            await new Promise(r => bgImg.onload = r);
-            ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
-
-            for (const furniture of placedFurniture) {
-                const furnImg = new Image();
-                furnImg.crossOrigin = "anonymous";
-                furnImg.src = furniture.imageUrl;
-                await new Promise(r => furnImg.onload = r);
-                
-                const scaleX = canvas.width / container.clientWidth;
-                const scaleY = canvas.height / container.clientHeight;
-                
-                const { x, y, width, height, rotation } = furniture;
-                const scaledX = x * scaleX;
-                const scaledY = y * scaleY;
-                const scaledWidth = width * scaleX;
-                const scaledHeight = height * scaleY;
-                
-                ctx.save();
-                ctx.translate(scaledX + scaledWidth / 2, scaledY + scaledHeight / 2);
-                ctx.rotate(rotation * Math.PI / 180);
-                ctx.drawImage(furnImg, -scaledWidth / 2, -scaledHeight / 2, scaledWidth, scaledHeight);
-                ctx.restore();
-            }
-
-            const layoutImageBase64 = canvas.toDataURL('image/png').split(',')[1];
-            const roomImageBase64 = roomImage.split(',')[1];
-            
-            // 2. Send to AI
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-            const fullPrompt = `Using the first image as an empty room, and the second image as a placement guide for furniture, create a final, photorealistic rendering. Make sure the lighting and shadows are consistent and realistic. Additional user request: "${finalPrompt}"`;
             
+            // 1. Get image data for the room and all products
+            const roomImageBase64 = roomImage.split(',')[1];
+            const productImagesData = await Promise.all(
+                placedFurniture.map(async (furn) => {
+                    const { base64, mimeType } = await imageUrlToBase64(furn.imageUrl);
+                    return { base64, mimeType };
+                })
+            );
+
+            // 2. Build a descriptive prompt for the interior designer AI
+            const containerWidth = canvasContainerRef.current.clientWidth;
+            const containerHeight = canvasContainerRef.current.clientHeight;
+
+            const placementInstructions = placedFurniture.map((furn, index) => {
+                const product = products.find(p => p.id === furn.productId);
+                const description = getPlacementDescription(furn, containerWidth, containerHeight);
+                return `- Place the '${product?.name || `item ${index + 1}`}' (image ${index + 2}) ${description}.`;
+            }).join('\n');
+
+            const fullPrompt = `You are a premium interior designer tasked with furnishing a room.
+Image 1 is the empty room. The following images are the furniture pieces to use.
+Generate a single, photorealistic image of the furnished room.
+Arrange the furniture pieces as described below, using your expert design sense for a natural and aesthetically pleasing final composition.
+
+Placement Instructions:
+${placementInstructions}
+
+Finally, render the complete scene with lighting and shadows that are consistent with the room's style.
+Additional user request: "${finalPrompt}"`;
+            
+            // 3. Assemble all parts for the multi-modal request
             const parts = [
+                { text: fullPrompt },
                 { inlineData: { data: roomImageBase64, mimeType: 'image/jpeg' } },
-                { inlineData: { data: layoutImageBase64, mimeType: 'image/png' } },
-                { text: fullPrompt }
+                ...productImagesData.map(img => ({
+                    inlineData: { data: img.base64, mimeType: img.mimeType }
+                }))
             ];
 
+            // 4. Call the AI model
             const response = await ai.models.generateContent({
                 model: 'gemini-2.5-flash-image',
                 contents: { parts },
@@ -159,11 +186,15 @@ const AIRoomGeneratorPage: React.FC = () => {
                 setFinalImage(`data:image/png;base64,${imagePart.inlineData.data}`);
                 setStep(4);
             } else {
-                throw new Error("Model did not return a valid image.");
+                throw new Error("The AI model did not return a valid image. Please try a different combination of items.");
             }
-        } catch (e) {
+        } catch (e: unknown) {
             console.error(e);
-            setError("Failed to generate the scene. Please try a different combination of items.");
+            let errorMessage = "Failed to generate the scene. Please try a different combination of items.";
+            if (e instanceof Error) {
+                errorMessage = e.message;
+            }
+            setError(errorMessage);
         } finally {
             setLoadingState(s => ({ ...s, scene: false }));
         }
@@ -191,7 +222,8 @@ const AIRoomGeneratorPage: React.FC = () => {
                 await new Promise(resolve => setTimeout(resolve, 10000));
                 operation = await ai.operations.getVideosOperation({ operation: operation });
             }
-            if(operation.error) throw new Error(operation.error.message);
+            // FIX: The operation.error.message might not be a string. Coercing it to a string prevents a potential type error.
+            if(operation.error) throw new Error(String((operation.error as any).message));
             const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
             if(!downloadLink) throw new Error("Video URI not found.");
             setLoadingState(s => ({ ...s, videoStatus: 'Downloading...' }));
@@ -199,11 +231,15 @@ const AIRoomGeneratorPage: React.FC = () => {
             if(!videoResponse.ok) throw new Error("Failed to download video file.");
             const videoBlob = await videoResponse.blob();
             setVideoUrl(URL.createObjectURL(videoBlob));
-        } catch (e: any) {
+        } catch (e: unknown) {
             console.error(e);
             let errorMessage = "Failed to generate video.";
-            if (e.message?.includes("Requested entity was not found")) {
-                errorMessage = "API Key error. Please re-select your key."; setHasApiKey(false);
+            if (e instanceof Error) {
+                errorMessage = e.message;
+                if (e.message.includes("Requested entity was not found")) {
+                    errorMessage = "API Key error. Please re-select your key."; 
+                    setHasApiKey(false);
+                }
             }
             setError(errorMessage);
         } finally {
@@ -311,7 +347,7 @@ const AIRoomGeneratorPage: React.FC = () => {
                         <h3 className="font-semibold mb-2">
                            {step === 2 ? 'Asset Library' : `Layout (${placedFurniture.length})`}
                         </h3>
-                        {step === 2 ? <ObjectLibrary /> : 
+                        {step === 2 ? <ObjectLibrary products={products} loading={productsLoading} /> : 
                             <div className="space-y-2 h-[calc(100%-2rem)] overflow-y-auto pr-2 -mr-2">
                                 {placedFurniture.map(p => (
                                     <div key={p.id} className={`flex items-center gap-3 p-2 rounded-lg border bg-gray-50 dark:bg-gray-800/50 border-transparent`}>

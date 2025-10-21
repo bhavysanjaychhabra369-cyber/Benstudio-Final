@@ -17,12 +17,12 @@ const WelcomePage: React.FC<WelcomePageProps> = ({ onEnter }) => {
             {/* Content */}
             <div className="relative z-10 text-center flex flex-col items-center">
                 <svg
-                    width="48"
-                    height="48"
+                    width="64"
+                    height="64"
                     viewBox="0 0 24 24"
                     fill="none"
                     xmlns="http://www.w3.org/2000/svg"
-                    className="text-white mx-auto mb-4 animate-cinematic-icon"
+                    className="text-white mx-auto mb-6 animate-cinematic-icon"
                     style={{ animationDelay: '200ms' }}
                 >
                     <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
@@ -31,27 +31,26 @@ const WelcomePage: React.FC<WelcomePageProps> = ({ onEnter }) => {
                 </svg>
 
                 <h1
-                    className="text-5xl md:text-6xl font-extrabold tracking-tighter text-white animate-cinematic-text"
+                    className="text-6xl md:text-7xl font-extrabold tracking-tighter text-white animate-cinematic-text"
                     style={{ animationDelay: '400ms' }}
                 >
                     Bent Studio
                 </h1>
 
                 <p
-                    className="mt-4 text-lg md:text-xl text-white/70 max-w-md animate-cinematic-text"
+                    className="mt-4 text-xl md:text-2xl text-white/80 max-w-md tracking-wide animate-cinematic-text"
                     style={{ animationDelay: '600ms' }}
                 >
-                    Furniture Made Easy
+                    Furniture made easy
                 </p>
 
                 <div
-                    className="mt-12 animate-cinematic-text"
-                    style={{ animationDelay: '800ms' }}
+                    className="mt-16 animate-cinematic-text"
+                    style={{ animationDelay: '900ms' }}
                 >
                     <button
                         onClick={onEnter}
-                        className="px-8 py-3 rounded-full font-semibold text-base bg-white/10 text-white border border-white/20 backdrop-blur-md transition-all duration-300 hover:bg-white/20 hover:border-white/30 hover:scale-105 active:scale-100 animate-glow-pulse"
-                        style={{ animationDelay: '1.2s' }}
+                        className="px-10 py-4 rounded-full font-semibold text-base bg-white/5 text-white border border-white/20 backdrop-blur-lg transition-all duration-300 hover:bg-white/10 hover:border-white/30 hover:scale-105 hover:shadow-xl hover:shadow-white/10 active:scale-100 focus:outline-none focus:ring-2 focus:ring-white/50"
                     >
                         Enter Studio
                     </button>

@@ -1,15 +1,24 @@
 import React from 'react';
-import { sampleProducts, Product } from '../catalogue/productData';
+import { Product } from '../../types';
 
-const ObjectLibrary: React.FC = () => {
+interface ObjectLibraryProps {
+    products: Product[];
+    loading: boolean;
+}
+
+const ObjectLibrary: React.FC<ObjectLibraryProps> = ({ products, loading }) => {
     const handleDragStart = (e: React.DragEvent, product: Product) => {
         e.dataTransfer.setData('application/json', JSON.stringify(product));
         e.dataTransfer.effectAllowed = 'copy';
     };
 
+    if (loading) {
+        return <div className="text-center text-sm text-gray-500">Loading library...</div>;
+    }
+
     return (
         <div className="space-y-2 h-full overflow-y-auto pr-2 -mr-2">
-            {sampleProducts.map(p => (
+            {products.map(p => (
                 <div 
                     key={p.id}
                     draggable

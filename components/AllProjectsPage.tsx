@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { allProjects } from '../data/projectData';
+import React, { useState, useMemo, useEffect } from 'react';
+import { supabase, supabaseUrl } from '../lib/supabaseClient';
 import { Project } from '../types';
 import ProjectCard from './ProjectCard';
 import Button from './Button';
@@ -8,22 +8,80 @@ import { PlusIcon, SearchIcon } from './icons';
 interface AllProjectsPageProps {
     onSelectProject: (project: Project) => void;
     onNewProject: () => void;
+    refreshKey: number;
 }
 
 const projectStatuses: Project['status'][] = ['In Progress', 'Completed', 'On Hold'];
 
-const AllProjectsPage: React.FC<AllProjectsPageProps> = ({ onSelectProject, onNewProject }) => {
+const AllProjectsPage: React.FC<AllProjectsPageProps> = ({ onSelectProject, onNewProject, refreshKey }) => {
+    const [projects, setProjects] = useState<Project[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState<Project['status'] | 'All'>('All');
 
+    useEffect(() => {
+        const fetchProjects = async () => {
+            setLoading(true);
+            if (supabaseUrl.includes('YOUR_SUPABASE_PROJECT_URL')) {
+                setError('Supabase is not configured. Please add your project URL and anon key to lib/supabaseClient.ts');
+                setLoading(false);
+                return;
+            }
+            try {
+                const { data, error: dbError } = await supabase.from('projects').select('*').order('created_at', { ascending: false });
+                if (dbError) throw dbError;
+                setProjects(data || []);
+            } catch (err: any) {
+                setError('Failed to fetch projects. Ensure you have created a "projects" table in Supabase and enabled Row Level Security (RLS) for reads.');
+                console.error(err);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchProjects();
+    }, [refreshKey]);
+
     const filteredProjects = useMemo(() => {
-        return allProjects
+        return projects
             .filter(project => statusFilter === 'All' || project.status === statusFilter)
             .filter(project =>
                 project.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                project.client.toLowerCase().includes(searchTerm.toLowerCase())
+                (project.client && project.client.toLowerCase().includes(searchTerm.toLowerCase()))
             );
-    }, [searchTerm, statusFilter]);
+    }, [searchTerm, statusFilter, projects]);
+    
+    const renderContent = () => {
+        if (loading) {
+            return <div className="text-center py-20 text-gray-500 dark:text-gray-400">Loading projects...</div>;
+        }
+
+        if (error) {
+            return (
+                <div className="text-center py-20 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-6">
+                    <h2 className="text-xl font-semibold text-red-800 dark:text-red-200">Database Connection Error</h2>
+                    <p className="mt-2 text-red-600 dark:text-red-300">{error}</p>
+                </div>
+            );
+        }
+
+        if (filteredProjects.length === 0) {
+            return (
+                <div className="text-center py-20 col-span-full">
+                    <p className="text-gray-500 dark:text-gray-400">No projects found matching your criteria.</p>
+                </div>
+            );
+        }
+
+        return (
+             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {filteredProjects.map(project => (
+                    <ProjectCard key={project.name} project={project} onClick={() => onSelectProject(project)} />
+                ))}
+            </div>
+        );
+    };
 
     return (
         <div>
@@ -69,16 +127,7 @@ const AllProjectsPage: React.FC<AllProjectsPageProps> = ({ onSelectProject, onNe
             </div>
 
             {/* Projects Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-                {filteredProjects.map(project => (
-                    <ProjectCard key={project.name} project={project} onClick={() => onSelectProject(project)} />
-                ))}
-            </div>
-            {filteredProjects.length === 0 && (
-                <div className="text-center py-20 col-span-full">
-                    <p className="text-gray-500 dark:text-gray-400">No projects found matching your criteria.</p>
-                </div>
-            )}
+            {renderContent()}
         </div>
     );
 };

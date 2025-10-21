@@ -22,10 +22,16 @@ import FindDesignersPage from './components/FindDesignersPage';
 import DesignerProfilePage from './components/DesignerProfilePage';
 import AIRoomGeneratorPage from './components/AIRoomGeneratorPage';
 import AIRoomGeneratorLoader from './components/AIRoomGeneratorLoader';
+import RemixPage from './components/RemixPage';
 import { Project, ActiveView, Designer } from './types';
+import { useAuth } from './contexts/AuthContext';
+import AuthPage from './components/auth/AuthPage';
+import LogoIcon from './components/icons/LogoIcon';
+import OnboardingWizard from './components/onboarding/OnboardingWizard';
 
 
 const App: React.FC = () => {
+  const { session, user, loading, refreshUserSession } = useAuth();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -34,6 +40,7 @@ const App: React.FC = () => {
   const [showWelcome, setShowWelcome] = useState(true);
   const [showBentLoader, setShowBentLoader] = useState(false);
   const [showRoomGenLoader, setShowRoomGenLoader] = useState(false);
+  const [refreshProjectsKey, setRefreshProjectsKey] = useState(0);
 
   const handleSelectProject = (project: Project) => {
     setSelectedProject(project);
@@ -77,6 +84,14 @@ const App: React.FC = () => {
   const handleEnterStudio = () => {
     setShowWelcome(false);
   }
+  
+  const handleOnboardingComplete = async () => {
+    await refreshUserSession();
+  };
+
+  const handleProjectCreated = () => {
+    setRefreshProjectsKey(prev => prev + 1);
+  };
 
   const renderContent = () => {
       if (selectedProject) {
@@ -87,9 +102,9 @@ const App: React.FC = () => {
       }
       switch (activeView) {
           case 'dashboard':
-              return <Dashboard onSelectProject={handleSelectProject} onSetActiveView={handleSetActiveView} onNewProject={() => setIsWizardOpen(true)} />;
+              return <Dashboard user={user} onSelectProject={handleSelectProject} onSetActiveView={handleSetActiveView} onNewProject={() => setIsWizardOpen(true)} refreshKey={refreshProjectsKey} />;
           case 'projects':
-              return <AllProjectsPage onSelectProject={handleSelectProject} onNewProject={() => setIsWizardOpen(true)} />;
+              return <AllProjectsPage onSelectProject={handleSelectProject} onNewProject={() => setIsWizardOpen(true)} refreshKey={refreshProjectsKey} />;
           case 'catalogue':
               return <CataloguePage />;
           case 'orders':
@@ -116,19 +131,40 @@ const App: React.FC = () => {
               return <RoomPlannerPage />;
           case 'ai-room-generator':
               return <AIRoomGeneratorPage />;
+          case 'remix':
+              return <RemixPage />;
           default:
-              return <Dashboard onSelectProject={handleSelectProject} onSetActiveView={handleSetActiveView} onNewProject={() => setIsWizardOpen(true)} />;
+              return <Dashboard user={user} onSelectProject={handleSelectProject} onSetActiveView={handleSetActiveView} onNewProject={() => setIsWizardOpen(true)} refreshKey={refreshProjectsKey} />;
       }
   };
 
+  if (loading) {
+    return (
+        <div className="flex items-center justify-center min-h-screen bg-black animated-gradient-bg">
+            <div className="content-enter-animation">
+                <LogoIcon />
+            </div>
+        </div>
+    );
+  }
+
   if (showWelcome) {
     return <WelcomePage onEnter={handleEnterStudio} />;
+  }
+
+  if (!session) {
+    return <AuthPage />;
+  }
+  
+  if (session && !user?.user_metadata?.onboarding_complete) {
+    return <OnboardingWizard onComplete={handleOnboardingComplete} />;
   }
 
   return (
     <ThemeProvider>
       <div className="bg-gray-100 dark:bg-black min-h-screen text-gray-900 dark:text-gray-100 transition-colors duration-300 flex">
         <Sidebar 
+            user={user}
             isCollapsed={isSidebarCollapsed} 
             toggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
             activeView={activeView}
@@ -144,7 +180,7 @@ const App: React.FC = () => {
                 </div>
             </main>
         </div>
-        {isWizardOpen && <NewProjectWizard onClose={() => setIsWizardOpen(false)} />}
+        {isWizardOpen && <NewProjectWizard onClose={() => setIsWizardOpen(false)} onProjectCreated={handleProjectCreated} />}
         {showBentLoader && <BentPageLoader />}
         {showRoomGenLoader && <AIRoomGeneratorLoader />}
       </div>

@@ -1,48 +1,13 @@
 import React, { useState } from 'react';
 import { Project } from '../../types';
-import { Product } from '../catalogue/productData';
+// FIX: Product type should be imported from types.ts, not from productData.ts.
+import { Product } from '../../types';
 import { GoogleGenAI, Modality } from '@google/genai';
 import Button from '../Button';
 import { SparklesIcon, ImageIcon } from '../icons';
+import { imageUrlToBase64 } from '../../lib/imageUtils';
+import { useLocalStorage } from '../../hooks/useLocalStorage';
 
-// Local Storage Hook
-function useLocalStorage<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
-  const [storedValue, setStoredValue] = useState<T>(() => {
-    try {
-      const item = window.localStorage.getItem(key);
-      return item ? JSON.parse(item) : initialValue;
-    } catch (error) {
-      console.error(error);
-      return initialValue;
-    }
-  });
-
-  const setValue: React.Dispatch<React.SetStateAction<T>> = (value) => {
-    try {
-      const valueToStore = value instanceof Function ? value(storedValue) : value;
-      setStoredValue(valueToStore);
-      window.localStorage.setItem(key, JSON.stringify(valueToStore));
-    } catch (error) {
-      console.error(error);
-    }
-  };
-  return [storedValue, setValue];
-}
-
-const imageUrlToBase64 = async (url: string): Promise<{ base64: string, mimeType: string }> => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-    const blob = await response.blob();
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-            const base64data = (reader.result as string).split(',')[1];
-            resolve({ base64: base64data, mimeType: blob.type });
-        };
-        reader.onerror = reject;
-        reader.readAsDataURL(blob);
-    });
-};
 
 interface ProjectLooksGeneratorProps {
     project: Project;
@@ -53,7 +18,8 @@ const ProjectLooksGenerator: React.FC<ProjectLooksGeneratorProps> = ({ project }
     const [savedLooks, setSavedLooks] = useLocalStorage<string[]>(`project-${project.name}-looks`, []);
     
     const [roomPrompt, setRoomPrompt] = useState('A photorealistic, bright, modern living room with large windows and light oak floors.');
-    const [currentLook, setCurrentLook] = useState<string | null>(null);
+    const [generatedLooks, setGeneratedLooks] = useState<string[]>([]);
+    const [selectedLook, setSelectedLook] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
@@ -64,7 +30,8 @@ const ProjectLooksGenerator: React.FC<ProjectLooksGeneratorProps> = ({ project }
         }
         setIsLoading(true);
         setError(null);
-        setCurrentLook(null);
+        setGeneratedLooks([]);
+        setSelectedLook(null);
 
         try {
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
@@ -76,19 +43,38 @@ const ProjectLooksGenerator: React.FC<ProjectLooksGeneratorProps> = ({ project }
                 })
             );
 
-            const fullPrompt = `Generate a photorealistic image of a ${roomPrompt}, professionally styled and furnished with all of the following items shown in the subsequent images:`;
+            const lookVariations = [
+                'a photorealistic wide-angle shot showing the entire room layout and style',
+                'a stylish medium shot focusing on the main seating or focal area',
+                'an artistic close-up shot of a particular corner, showcasing textures and details'
+            ];
+
+            const allNewLooks: string[] = [];
             
-            const response = await ai.models.generateContent({
-                model: 'gemini-2.5-flash-image',
-                contents: { parts: [{ text: fullPrompt }, ...imageParts] },
-                config: { responseModalities: [Modality.IMAGE] },
-            });
+            for (const variation of lookVariations) {
+                const fullPrompt = `Generate ${variation}. The room is a ${roomPrompt}. It must be professionally staged and include all of the following furniture items, which are provided in the subsequent images:`;
+                
+                const response = await ai.models.generateContent({
+                    model: 'gemini-2.5-flash-image',
+                    contents: { parts: [{ text: fullPrompt }, ...imageParts] },
+                    config: { responseModalities: [Modality.IMAGE] },
+                });
+                
+                const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+                if (imagePart?.inlineData) {
+                    const newLook = `data:image/png;base64,${imagePart.inlineData.data}`;
+                    allNewLooks.push(newLook);
+                    setGeneratedLooks(prev => [...prev, newLook]);
+                    if (allNewLooks.length === 1) {
+                         setSelectedLook(newLook);
+                    }
+                } else {
+                     console.warn(`Could not generate look variation: ${variation}`);
+                }
+            }
             
-            const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-            if (imagePart?.inlineData) {
-                const newLook = `data:image/png;base64,${imagePart.inlineData.data}`;
-                setCurrentLook(newLook);
-                setSavedLooks(prev => [newLook, ...prev]);
+            if (allNewLooks.length > 0) {
+                setSavedLooks(prev => [...allNewLooks, ...prev]);
             } else {
                 throw new Error("The AI did not return a valid image. Please try a different prompt or combination of products.");
             }
@@ -133,21 +119,41 @@ const ProjectLooksGenerator: React.FC<ProjectLooksGeneratorProps> = ({ project }
             </div>
             {/* Generator Output */}
             <div className="lg:col-span-2 space-y-6">
-                <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-video flex items-center justify-center">
-                    {isLoading && (
-                        <div className="text-center">
-                            <svg className="animate-spin h-8 w-8 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                            <p className="mt-2 text-gray-500 dark:text-gray-400">Generating your look...</p>
-                        </div>
-                    )}
-                    {!isLoading && currentLook && (
-                        <img src={currentLook} alt="Generated room look" className="max-h-full max-w-full rounded-lg object-contain" />
-                    )}
-                     {!isLoading && !currentLook && (
-                        <div className="text-center text-gray-500 dark:text-gray-400 p-8">
-                            <ImageIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
-                            <h3 className="text-xl font-semibold">Your generated look will appear here</h3>
-                            <p className="mt-1">Describe a room style and click "Generate Look".</p>
+                <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-video flex flex-col items-center justify-center">
+                    <div className="flex-grow w-full flex items-center justify-center min-h-0">
+                        {isLoading && generatedLooks.length === 0 && (
+                            <div className="text-center">
+                                <svg className="animate-spin h-8 w-8 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                <p className="mt-2 text-gray-500 dark:text-gray-400">Generating your look...</p>
+                            </div>
+                        )}
+                        {!isLoading && selectedLook && (
+                            <img src={selectedLook} alt="Generated room look" className="max-h-full max-w-full rounded-lg object-contain" />
+                        )}
+                         {!isLoading && !selectedLook && (
+                            <div className="text-center text-gray-500 dark:text-gray-400 p-8">
+                                <ImageIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
+                                <h3 className="text-xl font-semibold">Your generated look will appear here</h3>
+                                <p className="mt-1">Describe a room style and click "Generate Look".</p>
+                            </div>
+                        )}
+                    </div>
+                    {generatedLooks.length > 0 && (
+                        <div className="flex-shrink-0 pt-4 w-full">
+                            <div className="flex items-center justify-center gap-4 p-2 bg-gray-200/50 dark:bg-black/20 rounded-lg">
+                                {generatedLooks.map((look, index) => (
+                                    <button key={index} onClick={() => setSelectedLook(look)} className={`flex-shrink-0 w-24 h-16 rounded-lg overflow-hidden border-2 transition-all ${selectedLook === look ? 'border-indigo-500' : 'border-transparent hover:border-indigo-400'}`}>
+                                        <img src={look} alt={`Generated look ${index + 1}`} className="w-full h-full object-cover" />
+                                    </button>
+                                ))}
+                                {isLoading && generatedLooks.length < 3 && (
+                                     [...Array(3 - generatedLooks.length)].map((_, i) => (
+                                        <div key={i} className="flex-shrink-0 w-24 h-16 rounded-lg bg-gray-300 dark:bg-gray-700 animate-pulse flex items-center justify-center">
+                                            <svg className="animate-spin h-5 w-5 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                                        </div>
+                                     ))
+                                )}
+                            </div>
                         </div>
                     )}
                 </div>
@@ -156,7 +162,7 @@ const ProjectLooksGenerator: React.FC<ProjectLooksGeneratorProps> = ({ project }
                      {savedLooks.length > 0 ? (
                         <div className="flex gap-4 overflow-x-auto pb-2">
                              {savedLooks.map((look, index) => (
-                                <button key={index} onClick={() => setCurrentLook(look)} className={`flex-shrink-0 w-32 h-20 rounded-lg overflow-hidden border-2 transition-all ${currentLook === look ? 'border-indigo-500' : 'border-transparent hover:border-indigo-400'}`}>
+                                <button key={index} onClick={() => { setSelectedLook(look); setGeneratedLooks([]); }} className={`flex-shrink-0 w-32 h-20 rounded-lg overflow-hidden border-2 transition-all ${selectedLook === look && generatedLooks.length === 0 ? 'border-indigo-500' : 'border-transparent hover:border-indigo-400'}`}>
                                     <img src={look} alt={`Saved look ${index + 1}`} className="w-full h-full object-cover" />
                                 </button>
                              ))}

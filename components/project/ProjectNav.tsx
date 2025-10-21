@@ -1,6 +1,6 @@
 import React from 'react';
-import { ClipboardListIcon, ImageIcon, ShoppingBagIcon, CheckSquareIcon, GitMergeIcon, FileTextIcon, PackageIcon, DollarSignIcon, SparklesIcon } from '../icons';
-import { ProjectView } from './ProjectPage';
+import { ClipboardListIcon, ImageIcon, ShoppingBagIcon, CheckSquareIcon, GitMergeIcon, FileTextIcon, PackageIcon, DollarSignIcon, SparklesIcon, RoomPlannerIcon } from '../icons';
+import { ProjectView } from '../../types';
 
 
 interface ProjectNavProps {
@@ -9,8 +9,8 @@ interface ProjectNavProps {
 }
 
 const navItems = [
-    { id: 'overview' as const, label: 'Overview', icon: <ClipboardListIcon className="w-5 h-5" /> },
-    { id: 'timeline' as const, label: 'Timeline', icon: <GitMergeIcon className="w-5 h-5" /> },
+    { id: 'information' as const, label: 'Information', icon: <FileTextIcon className="w-5 h-5" /> },
+    { id: '2d-layout' as const, label: '2D Layout', icon: <RoomPlannerIcon className="w-5 h-5" /> },
     { id: 'moodboard' as const, label: 'Moodboard', icon: <ImageIcon className="w-5 h-5" /> },
     { id: 'products' as const, label: 'Products', icon: <ShoppingBagIcon className="w-5 h-5" /> },
     { id: 'looks' as const, label: 'Looks', icon: <SparklesIcon className="w-5 h-5" /> },

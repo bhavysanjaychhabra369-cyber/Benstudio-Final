@@ -1,6 +1,7 @@
 import React from 'react';
 import LogoIcon from './icons/LogoIcon';
 import { useTheme } from './ThemeProvider';
+import { useAuth } from '../contexts/AuthContext';
 import { 
     SunIcon, 
     MoonIcon, 
@@ -16,11 +17,15 @@ import {
     BentCustomsIcon,
     BentPageIcon,
     UsersIcon,
-    SparklesIcon
+    SparklesIcon,
+    LogOutIcon,
+    GitMergeIcon
 } from './icons';
 import { ActiveView } from '../types';
+import { User } from '@supabase/supabase-js';
 
 interface SidebarProps {
+  user: User | null;
   isCollapsed: boolean;
   toggleCollapse: () => void;
   activeView: ActiveView;
@@ -36,6 +41,7 @@ const navItems = [
     { id: 'catalogue' as const, label: 'Catalogue', icon: <CatalogueIcon className="w-6 h-6" /> },
     { id: 'bent-customs' as const, label: 'Bent Customs', icon: <BentCustomsIcon className="w-6 h-6" /> },
     { id: 'ai-room-generator' as const, label: 'AI Room Generator', icon: <SparklesIcon className="w-6 h-6" /> },
+    { id: 'remix' as const, label: 'Remix', icon: <GitMergeIcon className="w-6 h-6" /> },
     { id: 'bent-page' as const, label: 'Bent Page', icon: <BentPageIcon className="w-6 h-6" /> },
     { id: 'bulk-ordering' as const, label: 'Bulk Ordering', icon: <BulkOrderingIcon className="w-6 h-6" /> },
     { id: 'room-planner' as const, label: 'Room Planner', icon: <RoomPlannerIcon className="w-6 h-6" /> },
@@ -57,7 +63,11 @@ const ThemeToggleButton: React.FC<{isCollapsed: boolean}> = ({ isCollapsed }) =>
     )
 }
 
-const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, toggleCollapse, activeView, setActiveView }) => {
+const Sidebar: React.FC<SidebarProps> = ({ user, isCollapsed, toggleCollapse, activeView, setActiveView }) => {
+  const { signOut } = useAuth();
+  const userName = user?.user_metadata?.full_name || user?.email;
+  const userInitial = userName?.charAt(0).toUpperCase() || '?';
+  
   return (
     <aside className={`fixed top-0 left-0 h-full bg-white dark:bg-gray-900/50 border-r border-gray-200 dark:border-gray-800 flex flex-col z-40 transition-all duration-300 ease-in-out ${isCollapsed ? 'w-20' : 'w-64'}`}>
         <div className={`flex items-center border-b border-gray-200 dark:border-gray-800 h-20 shrink-0 ${isCollapsed ? 'justify-center' : 'px-6'}`}>
@@ -81,11 +91,26 @@ const Sidebar: React.FC<SidebarProps> = ({ isCollapsed, toggleCollapse, activeVi
             ))}
         </nav>
 
-        <div className="px-4 py-4 border-t border-gray-200 dark:border-gray-800 shrink-0">
+        <div className="px-4 py-4 space-y-2 border-t border-gray-200 dark:border-gray-800 shrink-0">
+             <div className={`flex items-center gap-3 transition-all ${isCollapsed ? 'justify-center' : 'p-2'}`}>
+                <div className="w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-xs flex-shrink-0">
+                    {userInitial}
+                </div>
+                {!isCollapsed && (
+                    <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold truncate">{userName}</p>
+                    </div>
+                )}
+                <button onClick={signOut} title="Sign Out" className="p-2 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-800 rounded-full transition-colors">
+                    <LogOutIcon className="w-5 h-5"/>
+                </button>
+            </div>
+            
             <ThemeToggleButton isCollapsed={isCollapsed} />
+            
             <button
                 onClick={toggleCollapse}
-                className={`flex items-center gap-4 w-full h-12 mt-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800/50 transition-colors ${isCollapsed ? 'justify-center' : 'px-4'}`}
+                className={`flex items-center gap-4 w-full h-12 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-800/50 transition-colors ${isCollapsed ? 'justify-center' : 'px-4'}`}
                 aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
                 <ChevronLeftIcon className={`w-6 h-6 transition-transform duration-300 ${isCollapsed ? 'rotate-180' : 'rotate-0'}`} />
