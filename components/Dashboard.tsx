@@ -1,19 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import StatCard from './dashboard/StatCard';
-import InfoList from './dashboard/InfoList';
 import ActionCard from './dashboard/ActionCard';
 import { 
+    CatalogueIcon,
+    CoinIcon,
     BriefcaseIcon,
-    DollarSignIcon, 
-    DocumentIcon,
-    RugIcon,
-    SofaIcon,
-    CheckSquareIcon,
+    TrophyIcon,
     UsersIcon,
+    ProjectsIcon,
+    FurnitureGenIcon,
+    BentCustomsIcon,
+    RocketLaunchIcon,
+    SparklesIcon,
 } from './icons';
 import { Project, ActiveView } from '../types';
 import { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabaseClient';
+import LiveMarketFeed from './dashboard/LiveMarketFeed';
 
 const Dashboard: React.FC<DashboardProps> = ({ user, onSelectProject, onSetActiveView, onNewProject, refreshKey }) => {
     const [greeting, setGreeting] = useState('');
@@ -63,7 +66,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onSelectProject, onSetActiv
                 }
             } catch (error) {
                 console.error("Error fetching dashboard stats:", error);
-                // In case of an error, stats will remain at their initial 0 values.
             }
         };
 
@@ -72,75 +74,101 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onSelectProject, onSetActiv
 
 
     return (
-        <>
-            <div className="space-y-8">
-                <header>
-                    <h1 className="text-3xl font-bold text-gray-800 dark:text-gray-200">{greeting}, {userName}</h1>
-                    <p className="mt-1 text-lg text-gray-500 dark:text-gray-400">Here's your studio overview for today.</p>
-                </header>
-                
-                <main className="space-y-8">
-                    {/* Stat Cards Section */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                        <StatCard 
-                            icon={<DollarSignIcon className="w-6 h-6" />} 
-                            title="Total Revenue" 
-                            value={stats.totalRevenue.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                            change="All-time project earnings" 
-                            trend="up"
-                        />
-                        <StatCard 
-                            icon={<BriefcaseIcon className="w-6 h-6" />} 
-                            title="Projects in Motion" 
-                            value={stats.projectsInProgress.toString()} 
-                            change="Currently active projects" 
-                            trend="up"
-                        />
-                        <StatCard 
-                            icon={<CheckSquareIcon className="w-6 h-6" />} 
-                            title="Completed Projects" 
-                            value={stats.completedProjects.toString()} 
-                            change="All-time completed" 
-                            trend="up"
-                        />
-                        <StatCard 
-                            icon={<UsersIcon className="w-6 h-6" />} 
-                            title="Total Clients" 
-                            value={stats.totalClients.toString()} 
-                            change="Unique clients served" 
-                            trend="up"
-                        />
-                    </div>
+        <div className="space-y-16">
+            <header className="flex flex-col lg:flex-row justify-between items-start gap-8">
+                <div className="space-y-4">
+                    <h1 className="text-5xl font-bold text-gray-800 dark:text-gray-200 tracking-tight">{greeting}, {userName}.</h1>
+                    <p className="text-xl text-gray-500 dark:text-gray-400">What are you up to today?</p>
+                </div>
+                <div className="w-full lg:w-auto flex-shrink-0">
+                    <LiveMarketFeed />
+                </div>
+            </header>
+            
+            <main className="space-y-16">
+                {/* Stat Cards Section */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+                    <StatCard 
+                        title="Total Revenue" 
+                        value={stats.totalRevenue}
+                        change="All-time project earnings" 
+                        isCurrency
+                        icon={<CoinIcon className="w-8 h-8" />}
+                    />
+                    <StatCard 
+                        title="Projects in Motion" 
+                        value={stats.projectsInProgress} 
+                        change="Currently active projects" 
+                        icon={<BriefcaseIcon className="w-8 h-8 text-blue-500" />}
+                    />
+                    <StatCard 
+                        title="Completed Projects" 
+                        value={stats.completedProjects} 
+                        change="All-time completed" 
+                        icon={<TrophyIcon className="w-8 h-8 text-amber-500" />}
+                    />
+                    <StatCard 
+                        title="Total Clients" 
+                        value={stats.totalClients} 
+                        change="Unique clients served" 
+                        icon={<UsersIcon className="w-8 h-8 text-purple-500" />}
+                    />
+                </div>
 
-                    {/* Main Content Area */}
-                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                        {/* Recent Projects List */}
-                        <div className="lg:col-span-2">
-                             <InfoList onItemClick={onSelectProject} onSetActiveView={onSetActiveView} refreshKey={refreshKey} />
-                        </div>
-
-                        {/* Action Cards */}
-                        <div className="lg:col-span-1 space-y-6">
-                           <ActionCard 
-                                icon={<DocumentIcon className="w-8 h-8"/>} 
-                                title="New Project"
-                                onClick={onNewProject}
-                           />
-                           <ActionCard 
-                                icon={<SofaIcon className="w-8 h-8"/>} 
-                                title="New Custom Furniture"
-                                onClick={() => onSetActiveView('custom-furniture')}
-                           />
-                           <ActionCard 
-                                icon={<RugIcon className="w-8 h-8"/>} 
-                                title="New Custom Rug"
-                                onClick={() => onSetActiveView('custom-rug')}
-                           />
-                        </div>
-                    </div>
-                </main>
-            </div>
-        </>
+                {/* Action Cards Section */}
+                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <ActionCard 
+                        number="01" 
+                        title="New Project" 
+                        icon={<ProjectsIcon className="w-full h-full"/>} 
+                        color="bg-pink-300 text-black" 
+                        onClick={onNewProject} 
+                        description="Start a new client project from scratch." 
+                    />
+                     <ActionCard 
+                        number="02" 
+                        title="Catalogue" 
+                        description="Browse our curated collection of high-end furniture." 
+                        icon={<CatalogueIcon className="w-full h-full"/>} 
+                        color="bg-stone-100 text-black" 
+                        onClick={() => onSetActiveView('catalogue')} 
+                    />
+                    <ActionCard 
+                        number="03" 
+                        title="New Arrivals" 
+                        description="Newly Launched Products." 
+                        icon={<RocketLaunchIcon className="w-full h-full"/>} 
+                        color="bg-amber-300 text-black" 
+                        onClick={() => onSetActiveView('catalogue')} 
+                    />
+                    <ActionCard 
+                        number="04" 
+                        title="Looks" 
+                        description="Our Designer curated looks." 
+                        icon={<SparklesIcon className="w-full h-full"/>}
+                        color="bg-violet-300 text-black" 
+                        onClick={() => onSetActiveView('looks')}
+                    />
+                    <ActionCard 
+                        number="05" 
+                        title="Custom Furniture" 
+                        description="Design unique furniture pieces with our AI-powered tools." 
+                        icon={<FurnitureGenIcon className="w-full h-full"/>} 
+                        color="bg-lime-300 text-black" 
+                        onClick={() => onSetActiveView('custom-furniture')} 
+                        hasArrow 
+                    />
+                    <ActionCard 
+                        number="06" 
+                        title="Remix" 
+                        description="Generate unique room concepts with random product combinations." 
+                        icon={<BentCustomsIcon className="w-full h-full"/>} 
+                        color="bg-cyan-300 text-black" 
+                        onClick={() => onSetActiveView('remix')} 
+                    />
+                </div>
+            </main>
+        </div>
     );
 };
 

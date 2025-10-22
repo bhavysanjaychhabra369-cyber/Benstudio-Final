@@ -1,14 +1,14 @@
-import React, { useState, useMemo } from 'react';
-import { Project, Product } from '../../types';
-import { Invoice, LineItem } from '../../data/invoiceData';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Project, Product, ProjectProduct, Invoice, LineItem } from '../../types';
 import Button from '../Button';
 import { Trash2Icon, PlusIcon, SearchIcon } from '../icons';
 import { useProducts } from '../../hooks/useProducts';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { supabase } from '../../lib/supabaseClient';
+
 
 interface InvoiceBuilderProps {
   project: Project;
-  onSave: (invoice: Invoice) => void;
+  onSave: () => void;
   onCancel: () => void;
 }
 
@@ -30,13 +30,14 @@ const TabButton: React.FC<{ name: string; active: boolean; onClick: () => void }
 
 const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCancel }) => {
     const [invoiceData, setInvoiceData] = useState<Omit<Invoice, 'id'>>({
-        invoiceNumber: `INV-${Date.now().toString().slice(-4)}`,
-        issueDate: today,
-        dueDate: '',
+        invoice_number: `INV-${Date.now().toString().slice(-4)}`,
+        issue_date: today,
+        due_date: '',
         clientName: project.client,
         status: 'Draft',
         lineItems: [{ id: `li-${Date.now()}`, description: 'Initial Consultation', quantity: 1, price: 500 }],
-        taxRate: 8,
+        tax_rate: 8,
+        project_id: project.id,
     });
     
     type Tab = 'custom' | 'selected' | 'catalogue';
@@ -44,8 +45,28 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
     const [customItem, setCustomItem] = useState({ description: '', quantity: 1, price: 0 });
     const [catalogueSearch, setCatalogueSearch] = useState('');
 
-    const [selectedProducts] = useLocalStorage<Product[]>(`project-${project.name}-products`, []);
-    const { products: allProducts, loading: productsLoading } = useProducts();
+    const [selectedProducts, setSelectedProducts] = useState<Product[]>([]);
+    const [isProductsLoading, setIsProductsLoading] = useState(true);
+    const { products: allProducts, loading: catalogueLoading } = useProducts();
+    
+    useEffect(() => {
+        const fetchSelectedProducts = async () => {
+            setIsProductsLoading(true);
+            const { data, error } = await supabase
+                .from('project_products')
+                .select('product_data')
+                .eq('project_id', project.id);
+            
+            if (error) {
+                console.error("Error fetching project products:", error);
+            } else {
+                setSelectedProducts(data.map((item: any) => item.product_data));
+            }
+            setIsProductsLoading(false);
+        };
+        fetchSelectedProducts();
+    }, [project.id]);
+
 
     const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         const { name, value } = e.target;
@@ -102,21 +123,36 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
 
     const { subtotal, taxAmount, total } = useMemo(() => {
         const subtotal = invoiceData.lineItems.reduce((acc, item) => acc + (Number(item.quantity) || 0) * (Number(item.price) || 0), 0);
-        const taxAmount = subtotal * ((Number(invoiceData.taxRate) || 0) / 100);
+        const taxAmount = subtotal * ((Number(invoiceData.tax_rate) || 0) / 100);
         const total = subtotal + taxAmount;
         return { subtotal, taxAmount, total };
-    }, [invoiceData.lineItems, invoiceData.taxRate]);
+    }, [invoiceData.lineItems, invoiceData.tax_rate]);
     
     const formatCurrency = (amount: number): string => {
         return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
     };
 
-    const handleSave = () => {
-        const newInvoice: Invoice = {
-            id: `inv-${Date.now()}`,
-            ...invoiceData,
+    const handleSave = async () => {
+        // 1. Prepare line items for saving by removing temporary client-side 'id'
+        const lineItemsToSave = invoiceData.lineItems.map(({ id, ...rest }) => rest);
+
+        // 2. Prepare the main invoice record for insertion
+        const { clientName, lineItems, ...invoiceRecordBase } = invoiceData;
+        const invoiceToSave = {
+            ...invoiceRecordBase,
+            line_items: lineItemsToSave, // Use snake_case for the DB column
         };
-        onSave(newInvoice);
+
+        const { error } = await supabase
+            .from('invoices')
+            .insert(invoiceToSave);
+
+        if (error) {
+            alert(`Failed to save invoice: ${error.message}. Please ensure your 'invoices' table has a 'line_items' column of type JSONB.`);
+            return;
+        }
+        
+        onSave();
     };
 
     return (
@@ -137,22 +173,22 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-6 border dark:border-gray-700 rounded-lg bg-gray-50 dark:bg-gray-900">
                     <div>
                         <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Invoice Number</label>
-                        <input type="text" name="invoiceNumber" value={invoiceData.invoiceNumber} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
+                        <input type="text" name="invoice_number" value={invoiceData.invoice_number} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
                     </div>
                      <div>
                         <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Issue Date</label>
-                        <input type="date" name="issueDate" value={invoiceData.issueDate} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
+                        <input type="date" name="issue_date" value={invoiceData.issue_date} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
                     </div>
                      <div>
                         <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Due Date</label>
-                        <input type="date" name="dueDate" value={invoiceData.dueDate} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
+                        <input type="date" name="due_date" value={invoiceData.due_date} onChange={handleInputChange} className="w-full mt-1 p-2 bg-transparent border-b-2 border-gray-300 dark:border-gray-600 focus:outline-none focus:border-indigo-500"/>
                     </div>
                 </div>
 
                 {/* Bill To */}
                 <div className="border-t dark:border-gray-700 pt-6">
                     <h3 className="font-semibold text-gray-800 dark:text-gray-200">Bill To:</h3>
-                    <p className="text-lg font-bold mt-1">{invoiceData.clientName}</p>
+                    <p className="text-lg font-bold mt-1">{project.client}</p>
                 </div>
 
                 {/* Item Adder */}
@@ -176,7 +212,7 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                         )}
                         {activeTab === 'selected' && (
                             <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
-                                {selectedProducts.length > 0 ? selectedProducts.map(p => (
+                                {isProductsLoading ? <p className="text-sm text-center text-gray-500 py-4">Loading project products...</p> : selectedProducts.length > 0 ? selectedProducts.map(p => (
                                     <div key={p.id} className="flex items-center gap-3 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
                                         <img src={p.imageUrl} alt={p.name} className="w-10 h-10 rounded object-cover"/>
                                         <p className="flex-grow text-sm font-medium">{p.name}</p>
@@ -193,7 +229,7 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                                     <SearchIcon className="absolute left-2.5 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400"/>
                                 </div>
                                 <div className="max-h-60 overflow-y-auto space-y-2 pr-2">
-                                    {productsLoading ? <p>Loading...</p> : filteredCatalogue.map(p => (
+                                    {catalogueLoading ? <p>Loading...</p> : filteredCatalogue.map(p => (
                                          <div key={p.id} className="flex items-center gap-3 p-2 rounded-lg bg-gray-50 dark:bg-gray-800/50">
                                             <img src={p.imageUrl} alt={p.name} className="w-10 h-10 rounded object-cover"/>
                                             <p className="flex-grow text-sm font-medium">{p.name}</p>
@@ -242,7 +278,7 @@ const InvoiceBuilder: React.FC<InvoiceBuilderProps> = ({ project, onSave, onCanc
                         </div>
                         <div className="flex justify-between items-center">
                             <span className="text-gray-600 dark:text-gray-300">Tax (%)</span>
-                            <input type="number" name="taxRate" value={invoiceData.taxRate} onChange={handleInputChange} className="w-20 p-1 text-right bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/>
+                            <input type="number" name="tax_rate" value={invoiceData.tax_rate} onChange={handleInputChange} className="w-20 p-1 text-right bg-gray-50 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500"/>
                         </div>
                         <div className="flex justify-between items-center text-xl font-bold border-t dark:border-gray-700 pt-3 mt-2">
                             <span>Total</span>

@@ -6,9 +6,10 @@ import Button from '../Button';
 import OrderCreator from './OrderCreator';
 import OrderStatusTracker from './OrderStatusTracker';
 
-type OrderStatusFilter = 'All' | 'Pending' | 'Shipped' | 'Delivered' | 'Cancelled';
+type OrderStatusFilter = 'All' | 'In Review' | 'Pending' | 'Shipped' | 'Delivered' | 'Cancelled';
 
 const statusStyles: { [key in Order['status']]: string } = {
+    'In Review': 'bg-purple-500/10 text-purple-600 dark:text-purple-400 ring-purple-500/20',
     Pending: 'bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 ring-yellow-500/20',
     Shipped: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 ring-blue-500/20',
     Delivered: 'bg-green-500/10 text-green-600 dark:text-green-400 ring-green-500/20',
@@ -121,7 +122,7 @@ const ProjectOrders: React.FC<ProjectOrdersProps> = ({ project }) => {
                         <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                     </div>
                     <div className="flex items-center gap-2 overflow-x-auto pb-2 w-full md:w-auto">
-                        {(['All', 'Pending', 'Shipped', 'Delivered', 'Cancelled'] as OrderStatusFilter[]).map(status => (
+                        {(['All', 'In Review', 'Pending', 'Shipped', 'Delivered', 'Cancelled'] as OrderStatusFilter[]).map(status => (
                             <button
                                 key={status}
                                 onClick={() => { setStatusFilter(status); setCurrentPage(1); }}

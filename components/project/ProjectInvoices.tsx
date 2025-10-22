@@ -1,9 +1,10 @@
-import React, { useState, useMemo } from 'react';
-import { Project } from '../../types';
-import { Invoice, sampleInvoices } from '../../data/invoiceData';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { Project, Invoice, LineItem } from '../../types';
 import Button from '../Button';
 import { PlusIcon, MoreHorizontalIcon } from '../icons';
 import InvoiceBuilder from './InvoiceBuilder';
+import { supabase } from '../../lib/supabaseClient';
+
 
 interface ProjectInvoicesProps {
     project: Project;
@@ -22,7 +23,7 @@ const formatCurrency = (amount: number): string => {
 
 const calculateInvoiceTotal = (invoice: Invoice): number => {
     const subtotal = invoice.lineItems.reduce((acc, item) => acc + item.quantity * item.price, 0);
-    const taxAmount = subtotal * (invoice.taxRate / 100);
+    const taxAmount = subtotal * (invoice.tax_rate / 100);
     return subtotal + taxAmount;
 };
 
@@ -33,16 +34,51 @@ const InvoiceStatusBadge: React.FC<{ status: Invoice['status'] }> = ({ status })
 );
 
 const ProjectInvoices: React.FC<ProjectInvoicesProps> = ({ project }) => {
-    const [invoices, setInvoices] = useState<Invoice[]>(sampleInvoices);
+    const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [isBuilderOpen, setIsBuilderOpen] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    
+    const fetchInvoices = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            // Fetch invoices for the project, which now include line_items
+            const { data, error: dbError } = await supabase
+                .from('invoices')
+                .select('*')
+                .eq('project_id', project.id)
+                .order('issue_date', { ascending: false });
 
-    const handleSaveInvoice = (newInvoice: Invoice) => {
-        setInvoices(prev => [...prev, newInvoice]);
+            if (dbError) throw dbError;
+
+            // Map snake_case line_items from DB to camelCase lineItems for frontend type
+            const invoicesWithLineItems = (data || []).map((invoice: any) => ({
+                ...invoice,
+                lineItems: invoice.line_items || [],
+            }));
+
+            setInvoices(invoicesWithLineItems);
+
+        } catch (err: any) {
+            console.error("Error fetching invoices:", err);
+            setError("Failed to load invoices. Ensure your 'invoices' table has a 'line_items' (JSONB) column and RLS policies are set.");
+        } finally {
+            setLoading(false);
+        }
+    }, [project.id]);
+
+    useEffect(() => {
+        fetchInvoices();
+    }, [fetchInvoices]);
+
+    const handleInvoiceCreated = () => {
         setIsBuilderOpen(false);
+        fetchInvoices(); // Refetch the list after a new invoice is saved
     };
 
     if (isBuilderOpen) {
-        return <InvoiceBuilder project={project} onSave={handleSaveInvoice} onCancel={() => setIsBuilderOpen(false)} />;
+        return <InvoiceBuilder project={project} onSave={handleInvoiceCreated} onCancel={() => setIsBuilderOpen(false)} />;
     }
 
     return (
@@ -71,10 +107,12 @@ const ProjectInvoices: React.FC<ProjectInvoicesProps> = ({ project }) => {
                             </tr>
                         </thead>
                         <tbody>
-                            {invoices.map(invoice => (
+                            {loading && <tr><td colSpan={5} className="text-center p-8 text-gray-500">Loading...</td></tr>}
+                            {error && <tr><td colSpan={5} className="text-center p-8 text-red-500">{error}</td></tr>}
+                            {!loading && invoices.map(invoice => (
                                 <tr key={invoice.id} className="border-b dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
-                                    <td className="px-6 py-4 font-mono font-medium text-indigo-600 dark:text-indigo-400">{invoice.invoiceNumber}</td>
-                                    <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{invoice.dueDate}</td>
+                                    <td className="px-6 py-4 font-mono font-medium text-indigo-600 dark:text-indigo-400">{invoice.invoice_number}</td>
+                                    <td className="px-6 py-4 text-gray-600 dark:text-gray-300">{invoice.due_date}</td>
                                     <td className="px-6 py-4 font-medium">{formatCurrency(calculateInvoiceTotal(invoice))}</td>
                                     <td className="px-6 py-4"><InvoiceStatusBadge status={invoice.status} /></td>
                                     <td className="px-6 py-4 text-right">
@@ -87,7 +125,7 @@ const ProjectInvoices: React.FC<ProjectInvoicesProps> = ({ project }) => {
                         </tbody>
                     </table>
                 </div>
-                {invoices.length === 0 && (
+                {!loading && invoices.length === 0 && (
                     <div className="text-center py-20 text-gray-500 dark:text-gray-400">
                         <p>No invoices created for this project yet.</p>
                     </div>

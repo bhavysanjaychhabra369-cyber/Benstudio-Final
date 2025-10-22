@@ -1,6 +1,6 @@
 import React from 'react';
-import { Order } from '../../types';
-import { ArrowLeftIcon, PackageIcon, ClockIcon, TruckIcon, CheckCircleIcon } from '../icons';
+import { Order, OrderItem } from '../../types';
+import { ArrowLeftIcon, PackageIcon, ClockIcon, TruckIcon, CheckCircleIcon, FileTextIcon } from '../icons';
 import Button from '../Button';
 
 interface OrderStatusTrackerProps {
@@ -12,27 +12,20 @@ const formatCurrency = (amount: number): string => new Intl.NumberFormat('en-US'
 const formatDate = (dateString: string) => new Date(`${dateString}T00:00:00`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
 
 const StatusStepper: React.FC<{ currentStatus: Order['status'] }> = ({ currentStatus }) => {
-    const statuses: Order['status'][] = ['Pending', 'Shipped', 'Delivered'];
     const statusIcons = {
-        'Pending': <PackageIcon className="w-5 h-5" />,
-        'Processing': <ClockIcon className="w-5 h-5" />,
-        'Shipped': <TruckIcon className="w-5 h-5" />,
-        'Delivered': <CheckCircleIcon className="w-5 h-5" />
-    };
-    const stepLabels = {
-        'Pending': 'Order Placed',
-        'Processing': 'Processing', // Added a visual "Processing" step
-        'Shipped': 'Shipped',
-        'Delivered': 'Delivered'
+        'In Review': <FileTextIcon className="w-5 h-5 text-white" />,
+        'Processing': <ClockIcon className="w-5 h-5 text-white" />,
+        'Shipped': <TruckIcon className="w-5 h-5 text-white" />,
+        'Delivered': <CheckCircleIcon className="w-5 h-5 text-white" />
     };
     
-    // Determine the current step index
     let currentIndex = 0;
+    if (currentStatus === 'In Review') currentIndex = 0;
+    if (currentStatus === 'Pending') currentIndex = 1; // Treat Pending as Processing
     if (currentStatus === 'Shipped') currentIndex = 2;
     if (currentStatus === 'Delivered') currentIndex = 3;
-    if (currentStatus === 'Pending') currentIndex = 1;
 
-    const steps = ['Order Placed', 'Processing', 'Shipped', 'Delivered'];
+    const steps = ['In Review', 'Processing', 'Shipped', 'Delivered'];
 
     return (
         <nav aria-label="Order progress">
@@ -42,15 +35,15 @@ const StatusStepper: React.FC<{ currentStatus: Order['status'] }> = ({ currentSt
                         <div className="absolute inset-0 flex items-center" aria-hidden="true">
                             <div className={`h-0.5 w-full ${stepIdx < currentIndex ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-gray-700'}`} />
                         </div>
-                        <div className={`relative flex h-8 w-8 items-center justify-center rounded-full ${stepIdx < currentIndex + 1 ? 'bg-indigo-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                        <div className={`relative flex h-8 w-8 items-center justify-center rounded-full ${stepIdx <= currentIndex ? 'bg-indigo-600' : 'bg-gray-300 dark:bg-gray-700'}`}>
                            {stepIdx < currentIndex ? <CheckCircleIcon className="h-5 w-5 text-white" /> : 
-                           stepIdx === 0 ? statusIcons['Pending'] : 
-                           stepIdx === 1 ? statusIcons['Processing'] : 
-                           stepIdx === 2 ? statusIcons['Shipped'] : 
+                           stepName === 'In Review' ? statusIcons['In Review'] :
+                           stepName === 'Processing' ? statusIcons['Processing'] :
+                           stepName === 'Shipped' ? statusIcons['Shipped'] :
                            statusIcons['Delivered']
                            }
                         </div>
-                        <p className={`mt-3 text-sm font-medium ${stepIdx < currentIndex + 1 ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}>{stepName}</p>
+                        <p className={`mt-3 text-sm font-medium ${stepIdx <= currentIndex ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'}`}>{stepName}</p>
                     </li>
                 ))}
             </ol>
@@ -60,20 +53,22 @@ const StatusStepper: React.FC<{ currentStatus: Order['status'] }> = ({ currentSt
 
 const OrderStatusTracker: React.FC<OrderStatusTrackerProps> = ({ order, onBack }) => {
 
-    // Mock activity based on status
     const getActivityLog = (status: Order['status'], date: string) => {
-        const logs = [{ time: `${date} at 11:34 AM`, text: 'Order was placed.' }];
+        const logs = [];
+        if (status === 'In Review' || status === 'Pending' || status === 'Shipped' || status === 'Delivered') {
+            logs.push({ time: `${date} at 11:34 AM`, text: 'Order submitted for review.' });
+        }
         if (status === 'Pending' || status === 'Shipped' || status === 'Delivered') {
-            logs.unshift({ time: `${date} at 11:45 AM`, text: 'Payment confirmed and order is now processing.' });
+            logs.push({ time: `${date} at 11:45 AM`, text: 'Order approved and is now processing.' });
         }
         if (status === 'Shipped' || status === 'Delivered') {
-            logs.unshift({ time: `Yesterday at 4:12 PM`, text: 'Order has been dispatched from the warehouse.' });
+            logs.push({ time: `Yesterday at 4:12 PM`, text: 'Order has been dispatched from the warehouse.' });
         }
         if (status === 'Delivered') {
-            logs.unshift({ time: `Today at 9:05 AM`, text: 'Out for delivery.' });
-            logs.unshift({ time: `Today at 1:22 PM`, text: 'Your order has been delivered.' });
+            logs.push({ time: `Today at 9:05 AM`, text: 'Out for delivery.' });
+            logs.push({ time: `Today at 1:22 PM`, text: 'Your order has been delivered.' });
         }
-        return logs;
+        return logs.reverse(); // Newest first
     }
 
     const activityLog = getActivityLog(order.status, order.order_date);
@@ -99,7 +94,7 @@ const OrderStatusTracker: React.FC<OrderStatusTrackerProps> = ({ order, onBack }
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="lg:col-span-2 space-y-6">
-                    {(order.status === 'Shipped' || order.status === 'Delivered') && order.tracking_number && (
+                     {(order.status === 'Shipped' || order.status === 'Delivered') && order.tracking_number && (
                         <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-6">
                             <h3 className="text-lg font-semibold mb-4">Tracking Details</h3>
                             <div className="flex flex-col md:flex-row gap-6">
@@ -117,6 +112,29 @@ const OrderStatusTracker: React.FC<OrderStatusTrackerProps> = ({ order, onBack }
                             </div>
                         </div>
                     )}
+                    
+                    {order.order_items && (
+                        <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-6">
+                            <h3 className="text-lg font-semibold mb-4">Items in this Order ({order.order_items.length})</h3>
+                            <div className="space-y-3 max-h-64 overflow-y-auto">
+                                {order.order_items.map((item: OrderItem, index) => (
+                                    <div key={index} className="flex items-center gap-4 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-lg">
+                                        <img src={item.imageUrl} alt={item.name} className="w-16 h-16 object-cover rounded-md flex-shrink-0" />
+                                        <div className="flex-grow min-w-0">
+                                            <p className="font-semibold truncate">{item.name}</p>
+                                            <p className="text-sm text-gray-500 dark:text-gray-400">
+                                                {item.price} <span className="text-xs">x {item.quantity}</span>
+                                            </p>
+                                        </div>
+                                         <div className="font-semibold text-right">
+                                            {formatCurrency(parseFloat(item.price.replace(/[^0-9.-]+/g,"")) * item.quantity)}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                 </div>
                 <div className="lg:col-span-1 row-start-1 lg:row-start-auto">
                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-6">

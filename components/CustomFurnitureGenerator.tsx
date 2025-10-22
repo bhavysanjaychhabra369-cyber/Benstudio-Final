@@ -1,177 +1,177 @@
-import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
+// FIX: Import Modality from @google/genai to resolve reference error.
 import { GoogleGenAI, Modality } from '@google/genai';
-import { SparklesIcon, UploadIcon, XCircleIcon, SofaIcon, GearIcon } from './icons';
+import { SparklesIcon, UploadIcon, XCircleIcon, SofaIcon, Trash2Icon } from './icons';
 import Button from './Button';
-import LogoIcon from './icons/LogoIcon';
+import { CustomFurnitureDesign } from '../types';
+import { fileToBase64, dataUrlToFile } from '../lib/imageUtils';
+import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../contexts/AuthContext';
 
-// Helper to convert file to base64
-const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = () => resolve((reader.result as string).split(',')[1]);
-        reader.onerror = (error) => reject(error);
-    });
-};
+// Helper to convert file object to a previewable URL
+const fileToPreview = (file: File): string => URL.createObjectURL(file);
 
-const PriceCalculator: React.FC<{ onPriceChange: (price: number) => void }> = ({ onPriceChange }) => {
-    const [material, setMaterial] = useState(5);
-    const [complexity, setComplexity] = useState(5);
-    const [size, setSize] = useState(5);
-
-    const calculatedPrice = useMemo(() => {
-        const basePrice = 500;
-        const materialCost = material * 100;
-        const complexityCost = complexity * 150;
-        const sizeCost = size * 200;
-        const total = basePrice + materialCost + complexityCost + sizeCost;
-        onPriceChange(total);
-        return total;
-    }, [material, complexity, size, onPriceChange]);
-
-    const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
-
-    return (
-        <div className="mt-8 p-6 bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl space-y-6">
-            <h3 className="text-xl font-semibold">Price Estimator</h3>
-            <div className="space-y-4">
-                <Slider label="Material Quality" value={material} setValue={setMaterial} />
-                <Slider label="Design Complexity" value={complexity} setValue={setComplexity} />
-                <Slider label="Size / Scale" value={size} setValue={setSize} />
-            </div>
-            <div className="pt-4 border-t border-gray-200 dark:border-gray-700 text-center">
-                <p className="text-gray-600 dark:text-gray-400">Estimated Price:</p>
-                <p className="text-3xl font-bold text-indigo-600 dark:text-indigo-400">{formatCurrency(calculatedPrice)}</p>
-            </div>
-        </div>
-    );
-};
-
-const Slider: React.FC<{ label: string; value: number; setValue: (value: number) => void }> = ({ label, value, setValue }) => (
+// Sub-components
+const Slider: React.FC<{ label: string; value: number; setValue: (value: number) => void, min?: number, max?: number, step?: number, suffix?: string }> = ({ label, value, setValue, min = 0, max = 100, step = 1, suffix = '' }) => (
     <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
-        <input
-            type="range"
-            min="1"
-            max="10"
-            value={value}
-            onChange={(e) => setValue(parseInt(e.target.value))}
-            className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-        />
+        <div className="flex items-center gap-4">
+            <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => setValue(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-600" />
+            <span className="text-sm font-semibold w-16 text-right">{value}{suffix}</span>
+        </div>
     </div>
 );
 
-
 const CustomFurnitureGenerator: React.FC = () => {
-    const [showLoader, setShowLoader] = useState(true);
-    const [prompt, setPrompt] = useState('');
-    const [referenceImage, setReferenceImage] = useState<{ base64: string; mimeType: string; preview: string } | null>(null);
+    const { user } = useAuth();
+    const [designSpecs, setDesignSpecs] = useState<Omit<CustomFurnitureDesign, 'id' | 'user_id' | 'generated_images' | 'pricing_info' | 'reference_images'>>({
+        name: 'My Custom Armchair', description: '', furniture_type: 'Armchair', style: 'Modern', material: 'Boucle Fabric',
+        dimensions: { width: 80, height: 90, depth: 85 }, ai_prompt: 'A minimalist armchair with clean lines.'
+    });
+    const [referenceImages, setReferenceImages] = useState<File[]>([]);
     const [generatedImages, setGeneratedImages] = useState<string[]>([]);
-    const [selectedImage, setSelectedImage] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [estimatedPrice, setEstimatedPrice] = useState(0);
 
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setShowLoader(false);
-        }, 3000);
-        return () => clearTimeout(timer);
-    }, []);
+    // Pricing State
+    const [complexity, setComplexity] = useState(5); // 1-10 scale
+    const [markup, setMarkup] = useState(40); // percentage
 
-    const handleImageUpload = async (file: File) => {
-        if (!file.type.startsWith('image/')) {
-            setError('Please upload a valid image file.');
-            return;
-        }
-        setError(null);
-        const base64 = await fileToBase64(file);
-        setReferenceImage({ base64, mimeType: file.type, preview: URL.createObjectURL(file) });
+    const handleSpecChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+        const { name, value } = e.target;
+        setDesignSpecs(prev => ({ ...prev, [name]: value }));
     };
 
-    const onDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-        event.preventDefault();
-        const file = event.dataTransfer.files[0];
-        if (file) handleImageUpload(file);
-    }, []);
+    const handleDimensionChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const { name, value } = e.target;
+        setDesignSpecs(prev => ({ ...prev, dimensions: { ...prev.dimensions, [name]: parseFloat(value) || 0 } }));
+    };
 
-    const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (file) handleImageUpload(file);
+    const handleImageUpload = (files: FileList | null) => {
+        if (!files) return;
+        const newFiles = Array.from(files).slice(0, 5 - referenceImages.length);
+        setReferenceImages(prev => [...prev, ...newFiles]);
     };
     
-    const generateImage = async () => {
-        if (!prompt && !referenceImage) {
-            setError('Please describe your vision or upload a reference image.');
-            return;
-        }
+    const removeReferenceImage = (index: number) => {
+        setReferenceImages(prev => prev.filter((_, i) => i !== index));
+    };
+
+    const priceBreakdown = React.useMemo(() => {
+        const { width, height, depth } = designSpecs.dimensions;
+        const volume = (width * height * depth) / 1_000_000; // in cubic meters
+        const materialBaseCost = 500; // $/m^3 for a standard material
+        const production_cost = (volume * materialBaseCost) * (1 + (complexity / 10));
+        const designer_earning = production_cost * (markup / 100);
+        const retail_price = production_cost + designer_earning;
+        return { production_cost, markup_percent: markup, retail_price, designer_earning };
+    }, [designSpecs.dimensions, complexity, markup]);
+
+    const handleGenerate = async () => {
         setIsLoading(true);
         setError(null);
         setGeneratedImages([]);
-        setSelectedImage(null);
 
         try {
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-            const angles = [
-                'a front view',
-                'a three-quarter perspective view',
-                'a side view'
+            
+            // Base prompt construction
+            const basePrompt = `Generate a photorealistic image of a custom piece of furniture with the following specifications:
+            - Type: ${designSpecs.furniture_type}
+            - Style: ${designSpecs.style}
+            - Material: ${designSpecs.material}
+            - Description: ${designSpecs.description}
+            - User's creative prompt: "${designSpecs.ai_prompt}"
+            The final image must be isolated on a plain, neutral studio background.`;
+
+            const imageParts = await Promise.all(
+                referenceImages.map(async (file) => {
+                    const { base64, mimeType } = await fileToBase64(file);
+                    return { inlineData: { data: base64, mimeType } };
+                })
+            );
+            
+            const referencePrompt = imageParts.length > 0 ? 'Use the following uploaded images as a strong visual reference for the design.' : '';
+
+            const views = [
+                'a front view of the furniture',
+                'a side view of the furniture',
+                'a three-quarter perspective view of the furniture',
+                'the furniture styled in a suitable, high-end room setting'
             ];
             
-            for (const angle of angles) {
-                let fullPrompt: string;
-                const parts: any[] = [];
-                
-                if (referenceImage) {
-                    parts.push({ inlineData: { data: referenceImage.base64, mimeType: referenceImage.mimeType } });
-                    fullPrompt = `Using the reference image, generate a photorealistic image of the furniture. ${prompt}. Show ${angle} of the result. Isolate the furniture on a plain studio background.`;
-                } else {
-                    fullPrompt = `Generate a photorealistic image showing ${angle} of the following piece of furniture: ${prompt}. Isolate the furniture on a plain studio background.`;
-                }
-                parts.push({ text: fullPrompt });
-
-                const response = await ai.models.generateContent({
+            const results = await Promise.all(views.map(async view => {
+                 const fullPrompt = `${basePrompt}\n- View: ${view}\n${referencePrompt}`;
+                 const parts = [{ text: fullPrompt }, ...imageParts];
+                 const response = await ai.models.generateContent({
                     model: 'gemini-2.5-flash-image',
                     contents: { parts },
                     config: { responseModalities: [Modality.IMAGE] },
                 });
-
                 const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                if (imagePart?.inlineData) {
-                    const imageUrl = `data:image/png;base64,${imagePart.inlineData.data}`;
-                    
-                    setGeneratedImages(prev => [...prev, imageUrl]);
-                    if (!selectedImage) {
-                         setSelectedImage(imageUrl);
-                    }
-                } else {
-                     throw new Error(`The model failed to generate the '${angle}'.`);
-                }
-            }
+                return imagePart ? `data:image/png;base64,${imagePart.inlineData.data}` : null;
+            }));
+
+            const validResults = results.filter((r): r is string => r !== null);
+            if(validResults.length === 0) throw new Error("The AI failed to generate any images.");
+            
+            setGeneratedImages(validResults);
+
         } catch (err: any) {
+            setError(err.message || "An unknown error occurred during image generation.");
             console.error(err);
-            setError(err.message || 'Failed to generate images. Please try again.');
         } finally {
             setIsLoading(false);
         }
     };
+    
+    const handleSave = async () => {
+        if (!user || generatedImages.length === 0) {
+            setError("Cannot save without a user and generated images.");
+            return;
+        }
+        setIsSaving(true);
+        setError(null);
+        try {
+            // 1. Upload images to storage
+            const uploadedImageUrls = await Promise.all(generatedImages.map(async (img, i) => {
+                const file = await dataUrlToFile(img, `${designSpecs.name.replace(/\s+/g, '_')}_${i}.png`);
+                const filePath = `${user.id}/custom_furniture/${Date.now()}_${file.name}`;
+                const { data, error } = await supabase.storage.from('looks').upload(filePath, file);
+                if (error) throw new Error(`Image upload failed: ${error.message}`);
+                return supabase.storage.from('looks').getPublicUrl(data.path).data.publicUrl;
+            }));
 
-    if (showLoader) {
-        return (
-            <div 
-                className="flex flex-col items-center justify-center h-full min-h-[70vh]" 
-                style={{ animation: 'fadeOut 0.5s ease-in-out 2.5s forwards' }}
-            >
-                <div className="content-enter-animation text-center" style={{ animationDuration: '1s' }}>
-                    <div className="relative w-32 h-32 mx-auto mb-6">
-                        <GearIcon className="absolute top-0 left-0 w-16 h-16 text-gray-400 dark:text-gray-600" style={{ animation: 'spin 10s linear infinite' }} />
-                        <GearIcon className="absolute bottom-0 right-0 w-24 h-24 text-gray-500 dark:text-gray-700" style={{ animation: 'spin-reverse 8s linear infinite' }} />
-                    </div>
-                    <LogoIcon />
-                </div>
-            </div>
-        );
-    }
+            const referenceImageUrls = await Promise.all(referenceImages.map(async (img, i) => {
+                const filePath = `${user.id}/custom_furniture/references/${Date.now()}_${img.name}`;
+                const { data, error } = await supabase.storage.from('looks').upload(filePath, img);
+                 if (error) throw new Error(`Reference image upload failed: ${error.message}`);
+                return supabase.storage.from('looks').getPublicUrl(data.path).data.publicUrl;
+            }));
+
+            // 2. Prepare data for DB
+            const designToSave: CustomFurnitureDesign = {
+                ...designSpecs,
+                user_id: user.id,
+                generated_images: uploadedImageUrls,
+                reference_images: referenceImageUrls,
+                pricing_info: priceBreakdown,
+            };
+
+            // 3. Insert into DB
+            const { error: dbError } = await supabase.from('custom_furniture_designs').insert(designToSave);
+            if (dbError) throw new Error(`Database save failed: ${dbError.message}. Ensure 'custom_furniture_designs' table exists with correct columns and RLS policies.`);
+
+            alert("Design saved successfully!");
+
+        } catch (err: any) {
+            setError(err.message);
+            console.error(err);
+        } finally {
+            setIsSaving(false);
+        }
+    };
 
     return (
         <div>
@@ -180,102 +180,77 @@ const CustomFurnitureGenerator: React.FC = () => {
                 <p className="mt-2 text-lg text-gray-500 dark:text-gray-400">Design unique furniture pieces with AI assistance.</p>
             </header>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Left column: Controls */}
-                <div>
-                    <div className="space-y-6">
-                        <div>
-                            <label className="text-lg font-semibold block mb-2">1. Describe your vision</label>
-                            <textarea
-                                value={prompt}
-                                onChange={(e) => setPrompt(e.target.value)}
-                                rows={4}
-                                placeholder="e.g., A minimalist armchair in a boucle fabric, with light oak legs, Scandinavian style."
-                                className="w-full p-3 bg-white dark:bg-gray-900/50 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
-                            />
-                        </div>
-                        <div>
-                            <label className="text-lg font-semibold block mb-2">2. Add a reference image (optional)</label>
-                            <div
-                                onDrop={onDrop}
-                                onDragOver={(e) => e.preventDefault()}
-                                className="relative w-full aspect-video border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg flex items-center justify-center text-center p-4 transition-colors hover:border-indigo-500 bg-white dark:bg-gray-900/50"
-                            >
-                                {!referenceImage ? (
-                                    <div className="text-gray-500 dark:text-gray-400">
-                                        <UploadIcon className="w-8 h-8 mx-auto mb-2" />
-                                        <p>Drag & drop an image here, or <label htmlFor="file-upload" className="text-indigo-500 font-semibold cursor-pointer hover:underline">browse files</label>.</p>
-                                        <input id="file-upload" type="file" className="hidden" onChange={onFileChange} accept="image/*" />
-                                    </div>
-                                ) : (
-                                    <>
-                                        <img src={referenceImage.preview} alt="Reference" className="max-h-full max-w-full rounded-md object-contain" />
-                                        <button onClick={() => setReferenceImage(null)} className="absolute -top-2 -right-2 p-1 bg-gray-800 text-white rounded-full hover:bg-red-500 transition-colors">
-                                            <XCircleIcon className="w-6 h-6" />
-                                        </button>
-                                    </>
-                                )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                {/* Left: Form */}
+                <div className="lg:col-span-3 space-y-6">
+                    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                        <h3 className="font-semibold mb-3">Design Specifications</h3>
+                        <div className="space-y-4">
+                            <input name="name" value={designSpecs.name} onChange={handleSpecChange} placeholder="Design Name" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                            <textarea name="description" value={designSpecs.description} onChange={handleSpecChange} placeholder="Description..." rows={2} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                            <select name="furniture_type" value={designSpecs.furniture_type} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Armchair</option><option>Sofa</option><option>Coffee Table</option><option>Sideboard</option><option>Bed Frame</option></select>
+                            <select name="style" value={designSpecs.style} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Modern</option><option>Minimalist</option><option>Scandinavian</option><option>Industrial</option></select>
+                            <input name="material" value={designSpecs.material} onChange={handleSpecChange} placeholder="Main Material" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                            <div className="grid grid-cols-3 gap-2">
+                                <input type="number" name="width" value={designSpecs.dimensions.width} onChange={handleDimensionChange} placeholder="W (cm)" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                                <input type="number" name="height" value={designSpecs.dimensions.height} onChange={handleDimensionChange} placeholder="H (cm)" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                                <input type="number" name="depth" value={designSpecs.dimensions.depth} onChange={handleDimensionChange} placeholder="D (cm)" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
                             </div>
                         </div>
-                        <div>
-                            <Button variant="primary" className="w-full text-lg" onClick={generateImage} disabled={isLoading}>
-                                <SparklesIcon className="w-5 h-5 mr-2" />
-                                {isLoading ? 'Generating...' : 'Generate Furniture'}
-                            </Button>
+                    </div>
+                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                         <h3 className="font-semibold mb-3">AI Prompt</h3>
+                         <textarea name="ai_prompt" value={designSpecs.ai_prompt} onChange={handleSpecChange} placeholder="Describe your vision..." rows={3} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                    </div>
+                </div>
+                
+                {/* Center: Output */}
+                <div className="lg:col-span-6">
+                    <div className="space-y-4">
+                        <div className="aspect-video bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-gray-800 rounded-xl flex items-center justify-center p-4">
+                            {isLoading && <div className="text-center"><p>Generating images...</p></div>}
+                            {!isLoading && generatedImages.length > 0 && <img src={generatedImages[3] || generatedImages[0]} alt="Generated furniture" className="max-h-full max-w-full rounded-lg object-contain"/>}
+                            {!isLoading && generatedImages.length === 0 && <div className="text-center text-gray-500"><SofaIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/> <p>Your design will appear here</p></div>}
                         </div>
+                        <div className="grid grid-cols-4 gap-4">
+                            {isLoading && Array(4).fill(0).map((_, i) => <div key={i} className="aspect-square bg-gray-200 dark:bg-gray-800 rounded-lg animate-pulse"></div>)}
+                            {!isLoading && generatedImages.map((img, i) => <div key={i} className="aspect-square bg-gray-100 dark:bg-gray-800 rounded-lg overflow-hidden"><img src={img} alt={`view ${i+1}`} className="w-full h-full object-cover" /></div>)}
+                        </div>
+                        <Button variant="primary" className="w-full text-lg" onClick={handleGenerate} disabled={isLoading}>
+                            <SparklesIcon className="w-5 h-5 mr-2" />{isLoading ? 'Generating...' : 'Generate Furniture'}
+                        </Button>
                         {error && <p className="text-red-500 text-sm text-center">{error}</p>}
                     </div>
-                     {generatedImages.length > 0 && (
-                        <div className="content-enter-animation">
-                            <PriceCalculator onPriceChange={setEstimatedPrice} />
-                        </div>
-                     )}
                 </div>
 
-                {/* Right column: Output */}
-                <div className="flex flex-col items-center justify-between bg-gray-100 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-square">
-                     <div className="flex-grow w-full flex items-center justify-center relative min-h-0">
-                        {isLoading && generatedImages.length === 0 && (
-                            <div className="text-center">
-                                <svg className="animate-spin h-10 w-10 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                                <p className="mt-4 text-gray-500 dark:text-gray-400">Generating your design...</p>
-                            </div>
-                        )}
-                        {!isLoading && !selectedImage && (
-                            <div className="text-center text-gray-500 dark:text-gray-400">
-                                <SofaIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
-                                <h3 className="text-xl font-semibold">Your design will appear here</h3>
-                                <p className="mt-1">Fill out the details to get started.</p>
-                            </div>
-                        )}
-                        {selectedImage && (
-                             <img src={selectedImage} alt="Generated furniture" className="max-h-full max-w-full rounded-lg object-contain" />
-                        )}
-                    </div>
-
-                    {generatedImages.length > 0 && (
-                        <div className="flex-shrink-0 pt-4 w-full">
-                            <div className="flex items-center justify-center gap-2 p-2 bg-gray-200/50 dark:bg-black/20 rounded-lg">
-                                {generatedImages.map((image, index) => (
-                                    <button
-                                        key={index}
-                                        onClick={() => setSelectedImage(image)}
-                                        className={`w-16 h-16 rounded-md overflow-hidden border-2 transition-all ${selectedImage === image ? 'border-indigo-500' : 'border-transparent hover:border-gray-400'}`}
-                                    >
-                                        <img src={image} alt={`Angle ${index + 1}`} className="w-full h-full object-cover" />
-                                    </button>
-                                ))}
-                                {isLoading && generatedImages.length < 3 && (
-                                     <div className="w-16 h-16 rounded-md bg-gray-300 dark:bg-gray-700 flex items-center justify-center animate-pulse">
-                                        <svg className="animate-spin h-5 w-5 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                                     </div>
-                                 )}
-                            </div>
+                {/* Right: Price & Save */}
+                <div className="lg:col-span-3 space-y-6">
+                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                        <h3 className="font-semibold mb-3">Reference Images (up to 5)</h3>
+                        <div className="grid grid-cols-3 gap-2 mb-2">
+                             {referenceImages.map((file, i) => (
+                                <div key={i} className="relative aspect-square">
+                                    <img src={fileToPreview(file)} alt="reference" className="w-full h-full object-cover rounded" />
+                                    <button onClick={() => removeReferenceImage(i)} className="absolute -top-1 -right-1 p-0.5 bg-red-500 text-white rounded-full"><XCircleIcon className="w-4 h-4" /></button>
+                                </div>
+                            ))}
                         </div>
-                    )}
+                        <label htmlFor="ref-upload" className="cursor-pointer text-center block w-full p-4 border-2 border-dashed rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50"><UploadIcon className="w-6 h-6 mx-auto mb-1"/> Add Images</label>
+                        <input id="ref-upload" type="file" multiple accept="image/*" className="hidden" onChange={e => handleImageUpload(e.target.files)} />
+                    </div>
+                    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 space-y-4">
+                        <h3 className="font-semibold">Pricing</h3>
+                        <Slider label="Design Complexity" value={complexity} setValue={setComplexity} min={1} max={10} step={1} />
+                        <Slider label="Designer Markup" value={markup} setValue={setMarkup} suffix="%" />
+                        <div className="text-sm space-y-2 pt-2 border-t dark:border-gray-700">
+                            <div className="flex justify-between"><span>Production Cost:</span> <span className="font-medium">{priceBreakdown.production_cost.toFixed(2)}</span></div>
+                            <div className="flex justify-between"><span>Designer Earning:</span> <span className="font-medium text-green-600 dark:text-green-400">{priceBreakdown.designer_earning.toFixed(2)}</span></div>
+                            <div className="flex justify-between text-base font-bold"><span>Retail Price:</span> <span>{priceBreakdown.retail_price.toFixed(2)}</span></div>
+                        </div>
+                    </div>
+                    <Button variant="secondary" className="w-full" onClick={handleSave} disabled={isSaving || generatedImages.length === 0}>
+                        {isSaving ? 'Saving...' : 'Save Design'}
+                    </Button>
                 </div>
             </div>
         </div>

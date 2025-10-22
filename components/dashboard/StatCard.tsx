@@ -1,95 +1,81 @@
 import React, { useState, useEffect, useRef } from 'react';
 
-// Custom hook for counting animation
-const useCountUp = (endValueStr: string, duration: number = 2000, onAnimationEnd?: () => void) => {
-    const [count, setCount] = useState('0');
-    const animationFrameId = useRef<number | null>(null);
-    const hasAnimated = useRef(false);
-
-    // Function to parse the string value into a number and extract prefix/suffix
-    const parseValue = (val: string) => {
-        const numberPart = parseFloat(val.replace(/[^0-9.-]+/g, ""));
-        const prefix = val.match(/^[^\d,.]+/)?.[0] || '';
-        const suffix = val.match(/[\d,. ]([^\d,. ]+)$/)?.[1] || '';
-        return { number: isNaN(numberPart) ? 0 : numberPart, prefix, suffix };
-    };
-
-    // Function to format the number back into a string with prefix, suffix, and commas
-    const formatNumber = (num: number, prefix: string, suffix: string, originalValue: string) => {
-        const hasDecimal = originalValue.includes('.');
-        const localeString = num.toLocaleString('en-US', {
-            minimumFractionDigits: hasDecimal ? 2 : 0,
-            maximumFractionDigits: hasDecimal ? 2 : 0,
-        });
-        return `${prefix}${localeString}${suffix}`;
-    };
-
-    useEffect(() => {
-        if (hasAnimated.current) return;
-
-        const { number: endValue, prefix, suffix } = parseValue(endValueStr);
-        setCount(formatNumber(0, prefix, suffix, endValueStr)); // Start at 0, formatted
-
-        let startTime: number | null = null;
-        const animate = (timestamp: number) => {
-            if (!startTime) startTime = timestamp;
-            const progress = timestamp - startTime;
-            const percentage = Math.min(progress / duration, 1);
-            
-            // Ease out function for a smoother stop
-            const easedPercentage = 1 - Math.pow(1 - percentage, 3);
-            const currentNumber = easedPercentage * endValue;
-            
-            setCount(formatNumber(currentNumber, prefix, suffix, endValueStr));
-
-            if (progress < duration) {
-                animationFrameId.current = requestAnimationFrame(animate);
-            } else {
-                setCount(formatNumber(endValue, prefix, suffix, endValueStr)); // Ensure it ends on the exact value
-                hasAnimated.current = true;
-                if (onAnimationEnd) {
-                    onAnimationEnd();
-                }
-            }
-        };
-
-        animationFrameId.current = requestAnimationFrame(animate);
-
-        return () => {
-            if (animationFrameId.current) {
-                cancelAnimationFrame(animationFrameId.current);
-            }
-        };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [endValueStr, duration]);
-
-    return count;
-};
-
+// Easing function for smooth animation
+const easeOutCubic = (t: number): number => 1 - Math.pow(1 - t, 3);
 
 interface StatCardProps {
-  icon: React.ReactNode;
   title: string;
-  value: string;
+  value: number; // Value to animate to
   change: string;
-  trend: 'up' | 'down';
-  onAnimationEnd?: () => void;
+  isCurrency?: boolean;
+  icon?: React.ReactNode;
 }
 
-const StatCard: React.FC<StatCardProps> = ({ icon, title, value, change, trend, onAnimationEnd }) => {
-  const animatedValue = useCountUp(value, 2000, onAnimationEnd);
-  const trendColor = trend === 'up' ? 'text-green-500' : 'text-red-500';
-  
+const StatCard: React.FC<StatCardProps> = ({ title, value, change, isCurrency = false, icon }) => {
+  const [displayValue, setDisplayValue] = useState(0);
+  const animationDuration = 1500; // ms
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    // Play the sound when the animation starts
+    if (audioRef.current) {
+        audioRef.current.currentTime = 0; // Rewind to start
+        audioRef.current.play().catch(error => {
+            // Autoplay was prevented, which is a common browser restriction.
+            // We can ignore this error as the sound is a non-critical enhancement.
+            console.log("Stat card sound autoplay was prevented by the browser.");
+        });
+    }
+
+    let startTimestamp: number | null = null;
+    const startValue = 0; // Always starting from 0 has a nice effect on re-renders/refreshes.
+    const endValue = value;
+
+    const step = (timestamp: number) => {
+      if (!startTimestamp) startTimestamp = timestamp;
+      const progress = timestamp - startTimestamp;
+      
+      const progressRatio = Math.min(progress / animationDuration, 1);
+      
+      const easedProgress = easeOutCubic(progressRatio);
+      
+      const currentValue = startValue + (endValue - startValue) * easedProgress;
+      setDisplayValue(currentValue);
+      
+      if (progress < animationDuration) {
+        requestAnimationFrame(step);
+      } else {
+        setDisplayValue(endValue);
+      }
+    };
+    
+    requestAnimationFrame(step);
+
+  }, [value]);
+
+  const formatValue = (val: number) => {
+    if (isCurrency) {
+      return val.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    }
+    return Math.round(val).toLocaleString();
+  };
+
   return (
-    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-5 backdrop-blur-sm transition-all duration-300 hover:border-gray-300 dark:hover:border-gray-700 hover:-translate-y-1 hover:shadow-lg hover:shadow-indigo-500/20 hover:bg-gradient-to-br from-white to-gray-50 dark:from-gray-900/50 dark:to-gray-900">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-gray-600 dark:text-gray-400">{title}</p>
-        <div className="text-gray-500 dark:text-gray-400">{icon}</div>
+    <div className="flex flex-col gap-2">
+      <audio ref={audioRef} src="https://assets.mixkit.co/active_storage/sfx/2003/2003-preview.mp3" preload="auto"></audio>
+      <p className="text-sm text-gray-500 dark:text-gray-400">{change}</p>
+      <div className="flex items-center gap-3">
+        {icon}
+        <p className="text-3xl font-bold text-gray-900 dark:text-white tabular-nums tracking-tight">{formatValue(displayValue)}</p>
       </div>
-      <div className="mt-2">
-        <p className="text-3xl font-semibold text-gray-900 dark:text-white font-mono tracking-tighter">{animatedValue}</p>
-        <p className={`text-xs ${trendColor} mt-1`}>{change}</p>
-      </div>
+      <a 
+        href="#" 
+        onClick={(e) => e.preventDefault()} 
+        className="text-sm font-semibold text-gray-900 dark:text-white underline decoration-black/20 dark:decoration-white/20 underline-offset-4 hover:decoration-black/40 dark:hover:decoration-white/40 transition-colors"
+        aria-label={`More details on ${title}`}
+      >
+        {title}
+      </a>
     </div>
   );
 };

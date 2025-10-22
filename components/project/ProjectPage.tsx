@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { Project } from '../../types';
+import { Project, Product } from '../../types';
 import ProjectHeader from './ProjectHeader';
 import MoodboardFeature from './MoodboardFeature';
 import ProductGrid from './ProductGrid';
@@ -12,6 +12,8 @@ import ProjectInformationPage from './ProjectInformationPage';
 import Project2DLayout from './Project2DLayout';
 import { ProjectView } from '../../types';
 import { supabase } from '../../lib/supabaseClient';
+import ProductCustomizer from './ProductCustomizer';
+import ProjectPresentationBuilder from './ProjectPresentationBuilder';
 
 interface ProjectPageProps {
   project: Project;
@@ -21,6 +23,7 @@ interface ProjectPageProps {
 const ProjectPage: React.FC<ProjectPageProps> = ({ project: initialProject, onBack }) => {
     const [project, setProject] = useState<Project>(initialProject);
     const [currentView, setCurrentView] = useState<ProjectView>('information');
+    const [productToCustomize, setProductToCustomize] = useState<Product | null>(null);
 
     const refetchProject = useCallback(async () => {
         const { data, error } = await supabase
@@ -40,6 +43,16 @@ const ProjectPage: React.FC<ProjectPageProps> = ({ project: initialProject, onBa
         setProject(initialProject);
     }, [initialProject]);
 
+    const handleStartCustomization = (product: Product) => {
+        setProductToCustomize(product);
+        setCurrentView('customize-product');
+    };
+
+    const handleBackToProducts = () => {
+        setProductToCustomize(null);
+        setCurrentView('products');
+    };
+
 
     const renderContent = () => {
         switch(currentView) {
@@ -50,7 +63,7 @@ const ProjectPage: React.FC<ProjectPageProps> = ({ project: initialProject, onBa
             case 'moodboard':
                 return <MoodboardFeature project={project} />;
             case 'products':
-                return <ProductGrid project={project} />;
+                return <ProductGrid project={project} onCustomizeProduct={handleStartCustomization} />;
             case 'invoices':
                 return <ProjectInvoices project={project} />;
             case 'orders':
@@ -59,15 +72,37 @@ const ProjectPage: React.FC<ProjectPageProps> = ({ project: initialProject, onBa
                  return <ProjectSummarySales project={project} onProjectUpdate={refetchProject} />;
             case 'looks':
                  return <ProjectLooksGenerator project={project} />;
+            case 'presentation':
+                 return <ProjectPresentationBuilder project={project} />;
+            case 'customize-product':
+                if (!productToCustomize) {
+                    // This should not happen in normal flow, but it's a good fallback.
+                    return (
+                        <div>
+                            <p>Error: No product selected for customization.</p>
+                            <button onClick={handleBackToProducts}>Back to Products</button>
+                        </div>
+                    );
+                }
+                return (
+                    <ProductCustomizer
+                        project={project}
+                        product={productToCustomize}
+                        onBack={handleBackToProducts}
+                        onSave={handleBackToProducts}
+                    />
+                );
             default:
                 return <ProjectInformationPage project={project} onProjectUpdate={refetchProject} />;
         }
     }
 
     return (
-        <div>
-            <ProjectHeader project={project} onBack={onBack} />
-            <ProjectNav currentView={currentView} setCurrentView={setCurrentView} />
+        <div className="content-enter-animation">
+            <div className="sticky top-0 bg-gray-100 dark:bg-black z-20 -mt-8 pt-8 border-b border-gray-200 dark:border-gray-800">
+                <ProjectHeader project={project} onBack={onBack} />
+                <ProjectNav currentView={currentView} setCurrentView={setCurrentView} />
+            </div>
             <main className="mt-8">
                 {renderContent()}
             </main>

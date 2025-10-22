@@ -1,14 +1,15 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Project } from '../../types';
 import { UploadIcon, RoomPlannerIcon, ChevronRightIcon, ArrowLeftIcon } from '../icons';
 import AIPlanEnhancer from './AIPlanEnhancer';
+import { supabase } from '../../lib/supabaseClient';
 
 // Imports from RoomPlannerPage to embed the tool directly
 import { Toolbar, Tool } from '../room-planner/Toolbar';
 import { ObjectLibrary } from '../room-planner/ObjectLibrary';
 import { RoomCanvas } from '../room-planner/RoomCanvas';
 import { PropertiesPanel } from '../room-planner/PropertiesPanel';
-import { Wall, Furniture, CanvasObject } from '../RoomPlannerPage';
+import { Wall, Furniture, CanvasObject } from '../../types';
 
 interface Project2DLayoutProps {
     project: Project;
@@ -42,6 +43,46 @@ const Project2DLayout: React.FC<Project2DLayoutProps> = ({ project }) => {
     const [walls, setWalls] = useState<Wall[]>([]);
     const [furniture, setFurniture] = useState<Furniture[]>([]);
     const [selectedId, setSelectedId] = useState<string | null>(null);
+    const [isSaving, setIsSaving] = useState(false);
+    const [isLoadingLayout, setIsLoadingLayout] = useState(false);
+
+    useEffect(() => {
+        const fetchLayout = async () => {
+            if (view !== 'planner') return;
+            setIsLoadingLayout(true);
+            const { data, error } = await supabase
+                .from('project_layouts')
+                .select('layout_data')
+                .eq('project_id', project.id)
+                .maybeSingle();
+
+            if (error) {
+                console.error("Error fetching layout:", error);
+                alert("Failed to load layout. Ensure 'project_layouts' table exists with RLS policies.");
+            } else if (data && data.layout_data) {
+                setWalls(data.layout_data.walls || []);
+                setFurniture(data.layout_data.furniture || []);
+            }
+            setIsLoadingLayout(false);
+        };
+        fetchLayout();
+    }, [view, project.id]);
+
+    const handleSaveLayout = async () => {
+        setIsSaving(true);
+        const layout_data = { walls, furniture };
+        const { error } = await supabase
+            .from('project_layouts')
+            .upsert({ project_id: project.id, layout_data }, { onConflict: 'project_id' });
+
+        if (error) {
+            console.error("Error saving layout:", error);
+            alert("Failed to save layout. Ensure 'project_layouts' table has a unique constraint on 'project_id' and RLS policies allow upserts.");
+        } else {
+            // Can add a success toast here
+        }
+        setIsSaving(false);
+    };
 
     const handleAddWall = (wall: Wall) => setWalls(prev => [...prev, wall]);
     const handleAddFurniture = (item: Furniture) => setFurniture(prev => [...prev, item]);
@@ -67,11 +108,15 @@ const Project2DLayout: React.FC<Project2DLayoutProps> = ({ project }) => {
                     </button>
                 </header>
                 <div className="flex-grow flex flex-col bg-white dark:bg-gray-900/50 border-t border-gray-200 dark:border-gray-800 p-2">
-                    <Toolbar activeTool={tool} onToolSelect={setTool} onClear={handleClear} />
+                    <Toolbar activeTool={tool} onToolSelect={setTool} onClear={handleClear} onSave={handleSaveLayout} isSaving={isSaving} />
                     <div className="flex-grow grid grid-cols-12 gap-2 h-full">
                         <div className="col-span-2 bg-gray-50 dark:bg-gray-900 rounded-lg"><ObjectLibrary onAddFurniture={handleAddFurniture} /></div>
                         <div className="col-span-8 bg-gray-100 dark:bg-black/20 rounded-lg overflow-hidden">
-                            <RoomCanvas tool={tool} walls={walls} furniture={furniture} onAddWall={handleAddWall} onUpdateObject={handleUpdateObject} selectedId={selectedId} onSelectId={setSelectedId} />
+                            {isLoadingLayout ? (
+                                <div className="flex items-center justify-center h-full text-gray-500">Loading layout...</div>
+                            ) : (
+                                <RoomCanvas tool={tool} walls={walls} furniture={furniture} onAddWall={handleAddWall} onUpdateObject={handleUpdateObject} selectedId={selectedId} onSelectId={setSelectedId} />
+                            )}
                         </div>
                         <div className="col-span-2 bg-gray-50 dark:bg-gray-900 rounded-lg"><PropertiesPanel selectedObject={selectedObject} onUpdate={handleUpdateObject} /></div>
                     </div>

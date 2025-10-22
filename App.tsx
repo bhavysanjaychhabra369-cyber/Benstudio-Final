@@ -12,17 +12,17 @@ import CustomizeExistingFurniture from './components/CustomizeExistingFurniture'
 import AllProjectsPage from './components/AllProjectsPage';
 import NewProjectWizard from './components/wizards/NewProjectWizard';
 import LeadsPage from './components/LeadsPage';
-import ProfilePage from './components/AffiliatePage';
+import ProfilePage from './components/ProfilePage';
 import WelcomePage from './components/WelcomePage';
 import RoomPlannerPage from './components/RoomPlannerPage';
 import BentCustomsPage from './components/BentCustomsPage';
-import BentPage from './components/BentPage';
 import BentPageLoader from './components/BentPageLoader';
 import FindDesignersPage from './components/FindDesignersPage';
 import DesignerProfilePage from './components/DesignerProfilePage';
 import AIRoomGeneratorPage from './components/AIRoomGeneratorPage';
 import AIRoomGeneratorLoader from './components/AIRoomGeneratorLoader';
 import RemixPage from './components/RemixPage';
+import MyCreationsPage from './components/MyCreationsPage';
 import { Project, ActiveView, Designer } from './types';
 import { useAuth } from './contexts/AuthContext';
 import AuthPage from './components/auth/AuthPage';
@@ -105,6 +105,8 @@ const App: React.FC = () => {
               return <Dashboard user={user} onSelectProject={handleSelectProject} onSetActiveView={handleSetActiveView} onNewProject={() => setIsWizardOpen(true)} refreshKey={refreshProjectsKey} />;
           case 'projects':
               return <AllProjectsPage onSelectProject={handleSelectProject} onNewProject={() => setIsWizardOpen(true)} refreshKey={refreshProjectsKey} />;
+          case 'my-creations':
+              return <MyCreationsPage onSetActiveView={handleSetActiveView} />;
           case 'catalogue':
               return <CataloguePage />;
           case 'orders':
@@ -117,8 +119,6 @@ const App: React.FC = () => {
               return <FindDesignersPage onSelectDesigner={handleSelectDesigner} />;
           case 'bent-customs':
               return <BentCustomsPage onSetActiveView={handleSetActiveView} />;
-          case 'bent-page':
-              return <BentPage />;
           case 'bulk-ordering':
               return <BulkOrderingPage />;
           case 'custom-furniture':
@@ -174,7 +174,7 @@ const App: React.FC = () => {
             <main className="flex-1 overflow-y-auto">
                 <div 
                   key={activeView + (selectedProject?.name || '') + (selectedDesigner?.id || '')}
-                  className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full content-enter-animation"
+                  className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full ${!selectedProject ? 'content-enter-animation' : ''}`}
                 >
                     {renderContent()}
                 </div>

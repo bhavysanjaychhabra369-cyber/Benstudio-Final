@@ -1,19 +1,17 @@
-
-import React, { useState, useMemo } from 'react';
-import { Product } from '../../types';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Product, Project, ProjectProduct } from '../../types';
 import ProductCard from '../catalogue/ProductCard';
-import { Project } from '../../types';
 import { ShoppingBagIcon, Trash2Icon, SearchIcon, XIcon } from '../icons';
 import { useProducts } from '../../hooks/useProducts';
 import Button from '../Button';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { supabase } from '../../lib/supabaseClient';
 
 
 const CartModal: React.FC<{
     isOpen: boolean;
     onClose: () => void;
-    selectedProducts: Product[];
-    onRemoveProduct: (id: string | number) => void;
+    selectedProducts: ProjectProduct[];
+    onRemoveProduct: (recordId: number) => void;
     onClearCart: () => void;
     subtotal: number;
     formatCurrency: (amount: number) => string;
@@ -42,14 +40,14 @@ const CartModal: React.FC<{
                 <div className="flex-grow overflow-y-auto p-6">
                     {selectedProducts.length > 0 ? (
                         <div className="space-y-4">
-                            {selectedProducts.map(product => (
-                                <div key={product.id} className="flex items-center gap-4 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-lg">
-                                    <img src={product.imageUrl} alt={product.name} className="w-16 h-16 object-cover rounded-md flex-shrink-0" />
+                            {selectedProducts.map(record => (
+                                <div key={record.id} className="flex items-center gap-4 bg-gray-50 dark:bg-gray-800/50 p-3 rounded-lg">
+                                    <img src={record.product_data.customized_image_url || record.product_data.imageUrl} alt={record.product_data.name} className="w-16 h-16 object-cover rounded-md flex-shrink-0" />
                                     <div className="flex-grow min-w-0">
-                                        <p className="font-semibold truncate">{product.name}</p>
-                                        <p className="text-sm text-indigo-500 dark:text-indigo-400">{product.price}</p>
+                                        <p className="font-semibold truncate">{record.product_data.name}</p>
+                                        <p className="text-sm text-indigo-500 dark:text-indigo-400">{record.product_data.price}</p>
                                     </div>
-                                    <button onClick={() => onRemoveProduct(product.id)} className="p-2 text-gray-500 hover:text-red-500 rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
+                                    <button onClick={() => onRemoveProduct(record.id)} className="p-2 text-gray-500 hover:text-red-500 rounded-full hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors">
                                         <Trash2Icon className="w-4 h-4" />
                                     </button>
                                 </div>
@@ -83,14 +81,52 @@ const CartModal: React.FC<{
 
 interface ProductGridProps {
     project: Project;
+    onCustomizeProduct: (product: Product) => void;
 }
 
-const ProductGrid: React.FC<ProductGridProps> = ({ project }) => {
-    const [selectedProducts, setSelectedProducts] = useLocalStorage<Product[]>(`project-${project.name}-products`, []);
+const ProductGrid: React.FC<ProductGridProps> = ({ project, onCustomizeProduct }) => {
+    const [projectProducts, setProjectProducts] = useState<ProjectProduct[]>([]);
+    const [isProductsLoading, setIsProductsLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [activeCategory, setActiveCategory] = useState('All');
     const { products, loading, error } = useProducts();
     const [isCartOpen, setIsCartOpen] = useState(false);
+    
+    const fetchProjectProducts = async () => {
+        setIsProductsLoading(true);
+        const { data, error } = await supabase
+            .from('project_products')
+            .select('*')
+            .eq('project_id', project.id);
+        
+        if (error) {
+            console.error("Error fetching selected products:", error);
+        } else {
+            setProjectProducts(data || []);
+        }
+        setIsProductsLoading(false);
+    };
+
+    useEffect(() => {
+        fetchProjectProducts();
+    }, [project.id]);
+
+    const customProducts = useMemo(() => {
+        return projectProducts
+            .filter(pp => pp.product_data.is_customized)
+            .map(pp => ({ ...pp.product_data, id: pp.id }));
+    }, [projectProducts]);
+
+    const standardProductIds = useMemo(() => {
+        const standardIds = new Set<string | number>();
+        projectProducts.forEach(pp => {
+            if (!pp.product_data.is_customized) {
+                standardIds.add(pp.product_data.id);
+            }
+        });
+        return standardIds;
+    }, [projectProducts]);
+
 
     const categories = useMemo(() => {
         if (loading) return ['All'];
@@ -98,33 +134,45 @@ const ProductGrid: React.FC<ProductGridProps> = ({ project }) => {
         return ['All', ...uniqueCategories.sort()];
     }, [products, loading]);
 
-    const handleAddProduct = (productToAdd: Product) => {
-        setSelectedProducts(prev => {
-            if (prev.find(p => p.id === productToAdd.id)) {
-                return prev;
-            }
-            return [...prev, productToAdd];
-        });
+    const handleAddProduct = async (productToAdd: Product) => {
+        if (standardProductIds.has(productToAdd.id)) {
+            return;
+        }
+
+        const { data, error } = await supabase
+            .from('project_products')
+            .insert({ project_id: project.id, product_data: productToAdd })
+            .select()
+            .single();
+        
+        if (error) {
+            console.error("Error adding product:", error);
+            alert("Failed to add product. Please check your 'project_products' table and RLS policies.");
+        } else if (data) {
+            setProjectProducts(prev => [...prev, data]);
+        }
     };
 
-    const handleRemoveProduct = (productId: string | number) => {
-        setSelectedProducts(prev => prev.filter(p => p.id !== productId));
+    const handleRemoveProduct = async (recordId: number) => {
+        setProjectProducts(prev => prev.filter(p => p.id !== recordId)); 
+        const { error } = await supabase
+            .from('project_products')
+            .delete()
+            .eq('id', recordId);
+        
+        if (error) {
+            console.error("Error removing product:", error);
+            fetchProjectProducts(); // Re-fetch to rollback state
+        }
     };
     
-    const parsePrice = (price: string): number => {
-        return parseFloat(price.replace(/[^0-9.-]+/g,""));
-    }
-
-    const formatCurrency = (amount: number): string => {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
-    }
+    const parsePrice = (price: string): number => parseFloat(price.replace(/[^0-9.-]+/g,""));
+    const formatCurrency = (amount: number): string => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
     
     const subtotal = useMemo(() => {
-        return selectedProducts.reduce((acc, item) => acc + parsePrice(item.price), 0);
-    }, [selectedProducts]);
+        return projectProducts.reduce((acc, item) => acc + parsePrice(item.product_data.price), 0);
+    }, [projectProducts]);
     
-    const selectedProductIds = useMemo(() => new Set(selectedProducts.map(p => p.id)), [selectedProducts]);
-
     const filteredProducts = useMemo(() => {
         return products.filter(product => {
             const matchesCategory = activeCategory === 'All' || product.category === activeCategory;
@@ -135,86 +183,66 @@ const ProductGrid: React.FC<ProductGridProps> = ({ project }) => {
 
     return (
         <div>
-            {/* Catalogue Section */}
-            <div className="h-[calc(100vh-16rem)] flex flex-col">
+            <div className="h-[calc(100vh-12rem)] flex flex-col">
                 <div className="flex-shrink-0">
-                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Catalogue</h2>
-                    
-                    {/* Filters and Search */}
-                    <div className="mt-6 mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
+                    <div className="flex justify-between items-center">
+                         <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Products</h2>
+                    </div>
+                     <div className="mt-6 mb-6 flex flex-col md:flex-row items-center justify-between gap-4">
                         <div className="relative w-full md:max-w-xs">
-                            <input
-                                type="text"
-                                placeholder="Search products..."
-                                value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
-                                className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-gray-900/50 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
-                                aria-label="Search products"
-                            />
+                            <input type="text" placeholder="Search catalogue..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-gray-900/50 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors" aria-label="Search products"/>
                             <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                         </div>
                         <div className="flex items-center gap-2 overflow-x-auto pb-2 w-full md:w-auto">
-                            {categories.map(category => (
-                                <button
-                                    key={category}
-                                    onClick={() => setActiveCategory(category)}
-                                    className={`px-4 py-2 text-sm font-medium rounded-lg whitespace-nowrap transition-colors flex-shrink-0 ${
-                                        activeCategory === category
-                                            ? 'bg-gray-900 text-white dark:bg-white dark:text-black shadow-md'
-                                            : 'bg-white dark:bg-gray-900/50 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/50'
-                                    }`}
-                                >
-                                    {category}
-                                </button>
-                            ))}
+                            {categories.map(category => ( <button key={category} onClick={() => setActiveCategory(category)} className={`px-4 py-2 text-sm font-medium rounded-lg whitespace-nowrap transition-colors flex-shrink-0 ${ activeCategory === category ? 'bg-gray-900 text-white dark:bg-white dark:text-black shadow-md' : 'bg-white dark:bg-gray-900/50 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800/50' }`}>{category}</button>))}
                         </div>
                     </div>
                 </div>
 
                 <div className="flex-grow overflow-y-auto -mr-4 pr-4">
-                    {loading && <div className="text-center py-20">Loading products...</div>}
+                    {(loading || isProductsLoading) && <div className="text-center py-20">Loading...</div>}
                     {error && <div className="text-center py-20 text-red-500">{error}</div>}
                     {!loading && !error && (
                         <>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6">
+                            {customProducts.length > 0 && (
+                                <div className="mb-8">
+                                    <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200 mb-4">Custom Products</h3>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+                                        {customProducts.map(product => ( <ProductCard key={product.id} product={product} /> ))}
+                                    </div>
+                                </div>
+                            )}
+                            <h3 className="text-xl font-bold text-gray-800 dark:text-gray-200 mb-4">Catalogue</h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
                                 {filteredProducts.map(product => (
                                     <ProductCard
                                         key={product.id}
                                         product={product}
                                         onAdd={handleAddProduct}
-                                        isSelected={selectedProductIds.has(product.id)}
+                                        onCustomize={onCustomizeProduct}
+                                        isSelected={standardProductIds.has(product.id)}
                                     />
                                 ))}
                             </div>
                             {filteredProducts.length === 0 && (
-                                <div className="text-center py-20 col-span-full">
-                                    <p className="text-gray-500 dark:text-gray-400">No products found matching your criteria.</p>
-                                </div>
+                                <div className="text-center py-20 col-span-full"><p className="text-gray-500 dark:text-gray-400">No products found.</p></div>
                             )}
                         </>
                     )}
                 </div>
             </div>
 
-            <button
-              onClick={() => setIsCartOpen(true)}
-              className="fixed bottom-10 right-10 z-20 w-16 h-16 rounded-full bg-gray-900 dark:bg-white text-white dark:text-black flex items-center justify-center shadow-lg hover:scale-105 transition-transform"
-              aria-label={`View selected products (${selectedProducts.length})`}
-            >
+            <button onClick={() => setIsCartOpen(true)} className="fixed bottom-10 right-10 z-20 w-16 h-16 rounded-full bg-gray-900 dark:bg-white text-white dark:text-black flex items-center justify-center shadow-lg hover:scale-105 transition-transform" aria-label={`View selected products (${projectProducts.length})`}>
               <ShoppingBagIcon className="w-7 h-7" />
-              {selectedProducts.length > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white ring-2 ring-white dark:ring-black">
-                  {selectedProducts.length}
-                </span>
-              )}
+              {projectProducts.length > 0 && ( <span className="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-xs font-bold text-white ring-2 ring-white dark:ring-black">{projectProducts.length}</span> )}
             </button>
 
             <CartModal 
               isOpen={isCartOpen}
               onClose={() => setIsCartOpen(false)}
-              selectedProducts={selectedProducts}
+              selectedProducts={projectProducts}
               onRemoveProduct={handleRemoveProduct}
-              onClearCart={() => setSelectedProducts([])}
+              onClearCart={() => {}} // This will need a mass delete implementation
               subtotal={subtotal}
               formatCurrency={formatCurrency}
             />

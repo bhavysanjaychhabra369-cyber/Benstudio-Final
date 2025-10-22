@@ -222,7 +222,7 @@ Additional user request: "${finalPrompt}"`;
                 await new Promise(resolve => setTimeout(resolve, 10000));
                 operation = await ai.operations.getVideosOperation({ operation: operation });
             }
-            // FIX: The operation.error.message might not be a string. Coercing it to a string prevents a potential type error.
+            // FIX: Safely access the error message to prevent runtime errors if the structure is unexpected.
             if(operation.error) throw new Error(String((operation.error as any).message));
             const downloadLink = operation.response?.generatedVideos?.[0]?.video?.uri;
             if(!downloadLink) throw new Error("Video URI not found.");

@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import GridLayout from 'react-grid-layout';
-import { PlusIcon, ImageIcon, SparklesIcon, PaletteIcon, GripVerticalIcon, Trash2Icon, XIcon, StickyNoteIcon, ShoppingBagIcon, ArrowLeftIcon } from '../icons';
+import { PlusIcon, ImageIcon, SparklesIcon, PaletteIcon, GripVerticalIcon, Trash2Icon, XIcon, StickyNoteIcon, ShoppingBagIcon, ArrowLeftIcon, PencilIcon } from '../icons';
 import { GoogleGenAI } from '@google/genai';
 // FIX: productData.ts does not export sampleProducts or Product. Product is in types.ts and products are fetched with useProducts hook.
 import { Product } from '../../types';
@@ -10,8 +10,125 @@ import { MoodboardItem } from '../../types';
 import { supabase } from '../../lib/supabaseClient';
 import Button from '../Button';
 
+// A simple debounce function for saving canvas data
+const debounce = (func: (...args: any[]) => void, delay: number) => {
+    // FIX: Changed NodeJS.Timeout to ReturnType<typeof setTimeout> for browser compatibility.
+    let timeoutId: ReturnType<typeof setTimeout>;
+    return (...args: any[]) => {
+        clearTimeout(timeoutId);
+        timeoutId = setTimeout(() => func(...args), delay);
+    };
+};
+
+const DrawingCanvas: React.FC<{
+    initialDataUrl?: string;
+    onSave: (dataUrl: string) => void;
+    brushColor: string;
+    brushSize: number;
+}> = ({ initialDataUrl, onSave, brushColor, brushSize }) => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const isDrawing = useRef(false);
+    const lastPos = useRef<{ x: number, y: number } | null>(null);
+
+    const debouncedSave = useCallback(debounce((canvas: HTMLCanvasElement) => onSave(canvas.toDataURL()), 1000), [onSave]);
+
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const container = containerRef.current;
+        if (!canvas || !container) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        const resizeObserver = new ResizeObserver(entries => {
+            for (let entry of entries) {
+                const { width, height } = entry.contentRect;
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = canvas.width;
+                tempCanvas.height = canvas.height;
+                tempCanvas.getContext('2d')?.drawImage(canvas, 0, 0);
+                canvas.width = width;
+                canvas.height = height;
+                ctx.drawImage(tempCanvas, 0, 0);
+            }
+        });
+        resizeObserver.observe(container);
+
+        if (initialDataUrl) {
+            const img = new Image();
+            img.onload = () => {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            };
+            img.src = initialDataUrl;
+        } else {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        return () => resizeObserver.disconnect();
+    }, [initialDataUrl]);
+
+    const getCoords = (e: MouseEvent | TouchEvent) => {
+        const canvas = canvasRef.current;
+        if (!canvas) return { x: 0, y: 0 };
+        const rect = canvas.getBoundingClientRect();
+        const event = 'touches' in e ? e.touches[0] : e;
+        return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+
+    const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
+        isDrawing.current = true;
+        lastPos.current = getCoords(e.nativeEvent);
+    };
+
+    const draw = (e: React.MouseEvent | React.TouchEvent) => {
+        if (!isDrawing.current) return;
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (!ctx || !lastPos.current) return;
+        
+        const currentPos = getCoords(e.nativeEvent);
+        ctx.beginPath();
+        ctx.strokeStyle = brushColor;
+        ctx.lineWidth = brushSize;
+        ctx.lineCap = 'round';
+        ctx.moveTo(lastPos.current.x, lastPos.current.y);
+        ctx.lineTo(currentPos.x, currentPos.y);
+        ctx.stroke();
+        lastPos.current = currentPos;
+    };
+
+    const stopDrawing = () => {
+        isDrawing.current = false;
+        lastPos.current = null;
+        if (canvasRef.current) debouncedSave(canvasRef.current);
+    };
+
+    return (
+        <div ref={containerRef} className="w-full h-full" onMouseDown={e => e.stopPropagation()}>
+            <canvas ref={canvasRef} className="w-full h-full" onMouseDown={startDrawing} onMouseMove={draw} onMouseUp={stopDrawing} onMouseLeave={stopDrawing} onTouchStart={startDrawing} onTouchMove={draw} onTouchEnd={stopDrawing} />
+        </div>
+    );
+};
+
+const DrawingToolbar: React.FC<{
+    color: string;
+    setColor: (c: string) => void;
+    size: number;
+    setSize: (s: number) => void;
+}> = ({ color, setColor, size, setSize }) => (
+    <div className="fixed top-24 left-1/2 -translate-x-1/2 z-30 bg-white dark:bg-gray-800 shadow-lg rounded-full p-2 flex items-center gap-4 border border-gray-200 dark:border-gray-700">
+        <input type="color" value={color} onChange={e => setColor(e.target.value)} className="w-8 h-8 p-0 border-none rounded-full cursor-pointer bg-transparent" style={{'WebkitAppearance': 'none'}} title="Brush Color" />
+        <div className="flex items-center gap-2">
+            <input type="range" min="1" max="50" value={size} onChange={e => setSize(Number(e.target.value))} className="w-32 accent-indigo-600" />
+            <span className="text-sm font-semibold w-6 text-center">{size}</span>
+        </div>
+    </div>
+);
+
+
 // Types
-type ItemType = 'image' | 'palette' | 'text' | 'product';
+type ItemType = 'image' | 'palette' | 'text' | 'product' | 'drawing';
 
 // Props for the main component
 interface ProjectMoodboardProps {
@@ -43,6 +160,10 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
     const [error, setError] = useState<string | null>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const { products: sampleProducts } = useProducts();
+    
+    const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+    const [brushColor, setBrushColor] = useState('#4f46e5');
+    const [brushSize, setBrushSize] = useState(5);
 
     useEffect(() => {
         const fetchItems = async () => {
@@ -85,9 +206,11 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
     };
     
     const addImageFromAI = (base64: string) => addNewItem('image', { src: `data:image/jpeg;base64,${base64}` }, { w: 4, h: 4 });
-    const addPalette = () => addNewItem('palette', { colors: ['#1a1a1a', '#4a4a4a', '#9b9b9b', '#e6e6e6', '#ffffff'] }, { w: 3, h: 5 });
-    const addNote = () => addNewItem('text', { text: 'Type your note...' }, { w: 3, h: 3 });
+    const addPalette = () => addNewItem('palette', { colors: ['#a8a29e', '#78716c', '#44403c', '#292524', '#1c1917'] }, { w: 3, h: 5 });
+    const addNote = () => addNewItem('text', { text: 'Type your note here...' }, { w: 3, h: 3 });
     const addProduct = (product: Product) => addNewItem('product', { productId: product.id }, { w: 3, h: 4 });
+    const addDrawing = () => addNewItem('drawing', { dataUrl: null }, { w: 4, h: 4 });
+
 
     const removeItem = async (id: string) => {
         const originalItems = items;
@@ -124,6 +247,7 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
     };
 
     if (loading) return <div>Loading moodboard...</div>;
+    const selectedItem = items.find(it => it.layout.i === selectedItemId);
 
     return (
         <div className="relative min-h-[600px]">
@@ -132,6 +256,9 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
                     <p>{error}</p>
                     <button onClick={() => setError(null)} className="p-1 rounded-full hover:bg-red-200 dark:hover:bg-red-800"><XIcon className="w-4 h-4" /></button>
                 </div>
+            )}
+            {selectedItem && selectedItem.type === 'drawing' && (
+                <DrawingToolbar color={brushColor} setColor={setBrushColor} size={brushSize} setSize={setBrushSize} />
             )}
             <div className="mb-6 flex items-center gap-4">
                 <button onClick={onBack} className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white transition-colors">
@@ -142,12 +269,30 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
 
              <GridLayout className="layout" layout={layout} cols={12} rowHeight={50} width={1050} onLayoutChange={handleLayoutChange} draggableHandle=".drag-handle">
                 {items.map(item => (
-                    <div key={item.layout.i}>
-                        <GridItemWrapper onRemove={() => removeItem(item.id)}>
+                    <div key={item.layout.i} onClick={() => setSelectedItemId(item.layout.i)}>
+                        <GridItemWrapper 
+                            onRemove={() => removeItem(item.id)}
+                            className={`${item.type === 'text' ? 'sticky-note' : ''} ${selectedItemId === item.layout.i ? 'ring-2 ring-indigo-500' : ''}`}
+                        >
                             {item.type === 'image' && <img src={item.content.src} alt="moodboard" className="w-full h-full object-cover" />}
-                            {item.type === 'palette' && <div className="flex flex-col h-full">{item.content.colors.map((color: string, i: number) => <div key={i} style={{backgroundColor: color}} className="flex-1" />)}</div>}
-                            {item.type === 'text' && <textarea value={item.content.text} onChange={e => updateItemContent(item.id, {text: e.target.value})} className="w-full h-full p-4 bg-transparent resize-none focus:outline-none"/>}
+                            {item.type === 'palette' && (
+                                <div className="flex flex-col h-full">
+                                    {item.content.colors.map((color: string, i: number) => (
+                                        <div key={i} style={{ backgroundColor: color }} className="color-strip" onMouseDown={e => e.stopPropagation()}>
+                                            <input type="color" value={color} onChange={e => {
+                                                    const newColors = [...item.content.colors];
+                                                    newColors[i] = e.target.value;
+                                                    updateItemContent(item.id, { colors: newColors });
+                                                }}
+                                                className="color-strip-input"
+                                            />
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                            {item.type === 'text' && <textarea value={item.content.text} onChange={e => updateItemContent(item.id, {text: e.target.value})} className="sticky-note-textarea w-full h-full p-4 bg-transparent resize-none focus:outline-none"/>}
                             {item.type === 'product' && (() => { const p = sampleProducts.find(prod => prod.id === item.content.productId); return p ? <img src={p.imageUrl} alt={p.name} className="w-full h-full object-cover" /> : <div>Product not found</div>; })()}
+                            {item.type === 'drawing' && <DrawingCanvas initialDataUrl={item.content.dataUrl} onSave={(dataUrl) => updateItemContent(item.id, { ...item.content, dataUrl })} brushColor={brushColor} brushSize={brushSize} />}
                         </GridItemWrapper>
                     </div>
                 ))}
@@ -156,6 +301,7 @@ const ProjectMoodboard: React.FC<ProjectMoodboardProps> = ({ moodboardId, moodbo
             
             <div className="fixed bottom-10 right-10 z-20">
                 {isMenuOpen && ( <div className="flex flex-col items-end gap-3 mb-4" style={{ animation: 'fadeIn 0.2s ease-out' }}>
+                    <MenuButton icon={<PencilIcon />} label="Add Drawing" onClick={() => { addDrawing(); setIsMenuOpen(false); }} />
                     <MenuButton icon={<ShoppingBagIcon />} label="Add Product" onClick={() => { setIsProductSelectorOpen(true); setIsMenuOpen(false); }} />
                     <MenuButton icon={<StickyNoteIcon />} label="Add Note" onClick={() => { addNote(); setIsMenuOpen(false); }} />
                     <MenuButton icon={<PaletteIcon />} label="Add Palette" onClick={() => { addPalette(); setIsMenuOpen(false); }} />

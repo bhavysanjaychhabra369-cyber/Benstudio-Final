@@ -15,11 +15,11 @@ import {
     ProfileIcon,
     RoomPlannerIcon,
     BentCustomsIcon,
-    BentPageIcon,
     UsersIcon,
     SparklesIcon,
     LogOutIcon,
-    GitMergeIcon
+    GitMergeIcon,
+    PortfolioIcon
 } from './icons';
 import { ActiveView } from '../types';
 import { User } from '@supabase/supabase-js';
@@ -35,6 +35,7 @@ interface SidebarProps {
 const navItems = [
     { id: 'dashboard' as const, label: 'Dashboard', icon: <DashboardIcon className="w-6 h-6" /> },
     { id: 'projects' as const, label: 'Projects', icon: <ProjectsIcon className="w-6 h-6" /> },
+    { id: 'my-creations' as const, label: 'My Creations', icon: <PortfolioIcon className="w-6 h-6" /> },
     { id: 'find-designers' as const, label: 'Find Designers', icon: <UsersIcon className="w-6 h-6" /> },
     { id: 'leads' as const, label: 'Leads', icon: <CoinIcon className="w-6 h-6" /> },
     { id: 'orders' as const, label: 'Orders', icon: <OrdersIcon className="w-6 h-6" /> },
@@ -42,7 +43,6 @@ const navItems = [
     { id: 'bent-customs' as const, label: 'Bent Customs', icon: <BentCustomsIcon className="w-6 h-6" /> },
     { id: 'ai-room-generator' as const, label: 'AI Room Generator', icon: <SparklesIcon className="w-6 h-6" /> },
     { id: 'remix' as const, label: 'Remix', icon: <GitMergeIcon className="w-6 h-6" /> },
-    { id: 'bent-page' as const, label: 'Bent Page', icon: <BentPageIcon className="w-6 h-6" /> },
     { id: 'bulk-ordering' as const, label: 'Bulk Ordering', icon: <BulkOrderingIcon className="w-6 h-6" /> },
     { id: 'room-planner' as const, label: 'Room Planner', icon: <RoomPlannerIcon className="w-6 h-6" /> },
     { id: 'profile' as const, label: 'Profile', icon: <ProfileIcon className="w-6 h-6" /> },

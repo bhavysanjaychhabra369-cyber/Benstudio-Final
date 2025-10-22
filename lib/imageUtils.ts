@@ -1,5 +1,23 @@
 // lib/imageUtils.ts
 
+// FIX: Add and export fileToBase64 function to be used in other components.
+/**
+ * Converts a File object to a base64 string.
+ * @param file The file to convert.
+ * @returns A promise that resolves to an object containing the base64 string and MIME type.
+ */
+export const fileToBase64 = (file: File): Promise<{ base64: string; mimeType: string }> => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => {
+            const result = reader.result as string;
+            resolve({ base64: result.split(',')[1], mimeType: file.type });
+        };
+        reader.onerror = (error) => reject(error);
+    });
+};
+
 /**
  * Helper function to fetch from a URL, convert the response blob to base64, and handle MIME types.
  */
@@ -78,4 +96,16 @@ export const imageUrlToBase64 = async (url: string): Promise<{ base64: string, m
     // If all proxies fail, throw a more user-friendly error.
     console.error(`All CORS proxies failed for image: ${url}`);
     throw new Error('Failed to fetch product image. The resource might be temporarily unavailable or blocking our services. Please try again later.');
+};
+
+/**
+ * Converts a base64 data URL into a File object.
+ * @param dataUrl The data URL string (e.g., 'data:image/png;base64,...').
+ * @param fileName The desired name for the output file.
+ * @returns A promise that resolves to a File object.
+ */
+export const dataUrlToFile = async (dataUrl: string, fileName: string): Promise<File> => {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    return new File([blob], fileName, { type: blob.type });
 };

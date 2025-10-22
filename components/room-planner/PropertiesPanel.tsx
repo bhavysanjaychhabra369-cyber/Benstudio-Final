@@ -1,5 +1,5 @@
 import React from 'react';
-import { CanvasObject } from '../RoomPlannerPage';
+import { CanvasObject } from '../../types';
 
 interface PropertiesPanelProps {
     selectedObject: CanvasObject | null;

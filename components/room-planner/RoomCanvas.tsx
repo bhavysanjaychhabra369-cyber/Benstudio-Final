@@ -1,5 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { Wall, Furniture, CanvasObject } from '../RoomPlannerPage';
+import { Wall, Furniture, CanvasObject } from '../../types';
 
 interface RoomCanvasProps {
     tool: 'select' | 'wall' | 'door' | 'window';

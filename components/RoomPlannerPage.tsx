@@ -3,26 +3,7 @@ import { Toolbar, Tool } from './room-planner/Toolbar';
 import { ObjectLibrary, FurnitureItem } from './room-planner/ObjectLibrary';
 import { RoomCanvas } from './room-planner/RoomCanvas';
 import { PropertiesPanel } from './room-planner/PropertiesPanel';
-
-export type Wall = {
-    id: string;
-    x1: number;
-    y1: number;
-    x2: number;
-    y2: number;
-};
-
-export type Furniture = {
-    id: string;
-    type: 'sofa' | 'table' | 'chair' | 'bed';
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-    rotation: number;
-};
-
-export type CanvasObject = Wall | Furniture;
+import { Wall, Furniture, CanvasObject } from '../types';
 
 const RoomPlannerPage: React.FC = () => {
     const [tool, setTool] = useState<Tool>('select');

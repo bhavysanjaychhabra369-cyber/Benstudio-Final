@@ -1,163 +1,161 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { GoogleGenAI, Modality } from '@google/genai';
 import { SparklesIcon, UploadIcon, XCircleIcon, RugIcon } from './icons';
 import Button from './Button';
+import { CustomRugDesign } from '../types';
+import { fileToBase64, dataUrlToFile } from '../lib/imageUtils';
+import { supabase } from '../lib/supabaseClient';
+import { useAuth } from '../contexts/AuthContext';
 
-// Helper to convert file to base64
-const fileToBase64 = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = () => resolve((reader.result as string).split(',')[1]);
-        reader.onerror = (error) => reject(error);
-    });
-};
+// --- Helper & Sub-components ---
 
-const RugPriceCalculator: React.FC<{ onPriceChange: (price: number) => void }> = ({ onPriceChange }) => {
-    const [shape, setShape] = useState('rectangle');
-    const [material, setMaterial] = useState('wool');
-    const [size, setSize] = useState(5);
+// Mock data for rug pricing rules. In a real app, this would be fetched from a Supabase table.
+const rugPricingRules = [
+    { material: 'Wool', pile_height: 'Low', price_per_sqm: 120 },
+    { material: 'Wool', pile_height: 'Medium', price_per_sqm: 150 },
+    { material: 'Wool', pile_height: 'High', price_per_sqm: 180 },
+    { material: 'Jute', pile_height: 'Low', price_per_sqm: 80 },
+    { material: 'Jute', pile_height: 'Medium', price_per_sqm: 95 },
+    { material: 'Synthetic', pile_height: 'Low', price_per_sqm: 60 },
+    { material: 'Synthetic', pile_height: 'Medium', price_per_sqm: 75 },
+];
 
-    const calculatedPrice = useMemo(() => {
-        const basePrice = 150;
-        const shapeMultiplier: { [key: string]: number } = { rectangle: 1, round: 1.2, runner: 0.9 };
-        const materialMultiplier: { [key: string]: number } = { wool: 1.5, jute: 1.1, synthetic: 0.8 };
-        const sizeCost = size * 50;
-        
-        const total = (basePrice + sizeCost) * shapeMultiplier[shape] * materialMultiplier[material];
-        onPriceChange(total);
-        return total;
-    }, [shape, material, size, onPriceChange]);
-
-    const formatCurrency = (amount: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount);
-
-    return (
-        <div className="mt-8 p-6 bg-gray-50 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl space-y-6">
-            <h3 className="text-xl font-semibold">Price Estimator</h3>
-            <div className="space-y-4">
-                <Select label="Shape" value={shape} setValue={setShape} options={['rectangle', 'round', 'runner']} />
-                <Select label="Material" value={material} setValue={setMaterial} options={['wool', 'jute', 'synthetic']} />
-                <Slider label="Size / Scale" value={size} setValue={setSize} />
-            </div>
-            <div className="pt-4 border-t border-gray-200 dark:border-gray-700 text-center">
-                <p className="text-gray-600 dark:text-gray-400">Estimated Price:</p>
-                <p className="text-3xl font-bold text-indigo-600 dark:text-indigo-400">{formatCurrency(calculatedPrice)}</p>
-            </div>
-        </div>
-    );
-};
-
-const Select: React.FC<{ label: string; value: string; setValue: (value: string) => void; options: string[] }> = ({ label, value, setValue, options }) => (
-    <div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 capitalize">{label}</label>
-        <select
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className="mt-1 w-full p-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 rounded-md focus:ring-1 focus:ring-indigo-500 capitalize"
-        >
-            {options.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-        </select>
-    </div>
-);
-
-
-const Slider: React.FC<{ label: string; value: number; setValue: (value: number) => void }> = ({ label, value, setValue }) => (
+const Slider: React.FC<{ label: string; value: number; setValue: (value: number) => void, min?: number, max?: number, step?: number, suffix?: string }> = ({ label, value, setValue, min = 0, max = 100, step = 1, suffix = '' }) => (
     <div>
         <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">{label}</label>
-        <input
-            type="range"
-            min="1"
-            max="10"
-            value={value}
-            onChange={(e) => setValue(parseInt(e.target.value))}
-            className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
-        />
+        <div className="flex items-center gap-4">
+            <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => setValue(parseInt(e.target.value))} className="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-lg appearance-none cursor-pointer accent-indigo-600" />
+            <span className="text-sm font-semibold w-16 text-right">{value}{suffix}</span>
+        </div>
     </div>
 );
 
 const CustomRugGenerator: React.FC = () => {
-    const [prompt, setPrompt] = useState('');
-    const [referenceImage, setReferenceImage] = useState<{ base64: string; mimeType: string; preview: string } | null>(null);
-    const [generatedImages, setGeneratedImages] = useState<string[]>([]);
-    const [selectedImage, setSelectedImage] = useState<string | null>(null);
+    const { user } = useAuth();
+    const [designSpecs, setDesignSpecs] = useState<Omit<CustomRugDesign, 'id' | 'user_id' | 'generated_pattern_url' | 'pricing_info' | 'reference_images'>>({
+        name: 'My Custom Rug', description: '', style: 'Geometric', material: 'Wool', pile_height: 'Medium', shape: 'Rectangle',
+        dimensions: { width: 200, length: 300 }, ai_prompt: 'A bold art deco pattern with gold lines on a navy blue background.'
+    });
+    const [referenceImages, setReferenceImages] = useState<File[]>([]);
+    const [generatedPattern, setGeneratedPattern] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [estimatedPrice, setEstimatedPrice] = useState(0);
 
-    const handleImageUpload = async (file: File) => {
-        if (!file.type.startsWith('image/')) {
-            setError('Please upload a valid image file.');
-            return;
-        }
-        setError(null);
-        const base64 = await fileToBase64(file);
-        setReferenceImage({ base64, mimeType: file.type, preview: URL.createObjectURL(file) });
+    // Pricing State
+    const [complexity, setComplexity] = useState(5); // 1-10 scale
+    const [markup, setMarkup] = useState(50); // percentage
+
+    const handleSpecChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+        const { name, value } = e.target;
+        setDesignSpecs(prev => ({ ...prev, [name]: value }));
     };
 
-    const onDrop = useCallback((event: React.DragEvent<HTMLDivElement>) => {
-        event.preventDefault();
-        const file = event.dataTransfer.files[0];
-        if (file) handleImageUpload(file);
-    }, []);
+    const handleDimensionChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const { name, value } = e.target;
+        setDesignSpecs(prev => ({ ...prev, dimensions: { ...prev.dimensions, [name]: parseFloat(value) || 0 } }));
+    };
 
-    const onFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.target.files?.[0];
-        if (file) handleImageUpload(file);
+    const handleImageUpload = (files: FileList | null) => {
+        if (!files) return;
+        const newFiles = Array.from(files).slice(0, 5 - referenceImages.length);
+        setReferenceImages(prev => [...prev, ...newFiles]);
     };
     
-    const generateImage = async () => {
-        if (!prompt) {
-            setError('Please enter a prompt to generate an image.');
-            return;
-        }
+    const removeReferenceImage = (index: number) => {
+        setReferenceImages(prev => prev.filter((_, i) => i !== index));
+    };
+
+    const priceBreakdown = useMemo(() => {
+        const { width, length } = designSpecs.dimensions;
+        const area_sqm = (width / 100) * (length / 100);
+        
+        const rule = rugPricingRules.find(r => r.material === designSpecs.material && r.pile_height === designSpecs.pile_height) 
+                     || rugPricingRules[0];
+        const cost_per_sqm = rule.price_per_sqm;
+        
+        const production_cost = area_sqm * cost_per_sqm * (1 + (complexity / 10));
+        const designer_earning = production_cost * (markup / 100);
+        const retail_price = production_cost + designer_earning;
+        return { area_sqm, cost_per_sqm, production_cost, markup_percent: markup, retail_price, designer_earning };
+    }, [designSpecs.dimensions, designSpecs.material, designSpecs.pile_height, complexity, markup]);
+
+    const handleGenerate = async () => {
         setIsLoading(true);
         setError(null);
-        setGeneratedImages([]);
-        setSelectedImage(null);
+        setGeneratedPattern(null);
 
         try {
             const ai = new GoogleGenAI({ apiKey: process.env.API_KEY as string });
-            const variations = [
-                'a top-down view of the full rug design on a plain studio background',
-                'a detailed close-up of the rug texture and pattern',
-                'the rug styled in a photorealistic room setting'
-            ];
 
-            for (const variation of variations) {
-                let fullPrompt: string;
-                const parts: any[] = [];
-                
-                if (referenceImage) {
-                    parts.push({ inlineData: { data: referenceImage.base64, mimeType: referenceImage.mimeType } });
-                    fullPrompt = `Using the reference image as inspiration, create a new rug design based on the following description: "${prompt}". Generate an image showing ${variation}.`;
-                } else {
-                    fullPrompt = `Generate an image of a rug with this description: "${prompt}". Show ${variation}.`;
-                }
-                parts.push({ text: fullPrompt });
+            const fullPrompt = `Generate a single, photorealistic, top-down view of a custom rug pattern.
+            The final image should look like a professional product photograph of the rug laid flat on a neutral studio floor.
+            
+            Design Specifications:
+            - Style: ${designSpecs.style}
+            - Material Appearance: ${designSpecs.material} with a ${designSpecs.pile_height} pile.
+            - Shape: ${designSpecs.shape}
+            - Creative Prompt: "${designSpecs.ai_prompt}"
+            - Reference: ${referenceImages.length > 0 ? 'Use the uploaded images as strong inspiration for the pattern and colors.' : 'No reference images provided.'}`;
+            
+            const imageParts = await Promise.all(
+                referenceImages.map(async (file) => {
+                    const { base64, mimeType } = await fileToBase64(file);
+                    return { inlineData: { data: base64, mimeType } };
+                })
+            );
 
-                const response = await ai.models.generateContent({
-                    model: 'gemini-2.5-flash-image',
-                    contents: { parts },
-                    config: { responseModalities: [Modality.IMAGE] },
-                });
+            const parts = [{ text: fullPrompt }, ...imageParts];
+            const response = await ai.models.generateContent({
+                model: 'gemini-2.5-flash-image',
+                contents: { parts },
+                config: { responseModalities: [Modality.IMAGE] },
+            });
 
-                const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-                if (imagePart?.inlineData) {
-                    const imageUrl = `data:image/png;base64,${imagePart.inlineData.data}`;
-                    setGeneratedImages(prev => [...prev, imageUrl]);
-                    if (!selectedImage) {
-                        setSelectedImage(imageUrl);
-                    }
-                } else {
-                    throw new Error(`The model failed to generate the '${variation}'.`);
-                }
+            const imagePart = response.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
+            if (imagePart?.inlineData) {
+                setGeneratedPattern(`data:image/png;base64,${imagePart.inlineData.data}`);
+            } else {
+                throw new Error("The AI failed to generate an image. Please try a different prompt.");
             }
-
         } catch (err: any) {
-            console.error(err);
-            setError(err.message || 'Failed to generate image variations. Please try again.');
+            setError(err.message || "An unknown error occurred.");
         } finally {
             setIsLoading(false);
+        }
+    };
+    
+    const handleSave = async () => {
+        if (!user || !generatedPattern) {
+            setError("Cannot save without a user and a generated pattern.");
+            return;
+        }
+        setIsSaving(true);
+        setError(null);
+        try {
+            const file = await dataUrlToFile(generatedPattern, `${designSpecs.name.replace(/\s+/g, '_')}.png`);
+            const filePath = `${user.id}/custom_rugs/${Date.now()}_${file.name}`;
+            const { data, error } = await supabase.storage.from('looks').upload(filePath, file);
+            if (error) throw new Error(`Image upload failed: ${error.message}`);
+            const { data: { publicUrl } } = supabase.storage.from('looks').getPublicUrl(data.path);
+
+            const designToSave: CustomRugDesign = {
+                ...designSpecs,
+                user_id: user.id,
+                generated_pattern_url: publicUrl,
+                pricing_info: priceBreakdown,
+                reference_images: [], // Placeholder for future implementation of reference image saving
+            };
+
+            const { error: dbError } = await supabase.from('custom_rug_designs').insert(designToSave);
+            if (dbError) throw new Error(`Database save failed: ${dbError.message}. Ensure 'custom_rug_designs' table exists with correct columns and RLS policies.`);
+
+            alert("Rug design saved successfully!");
+
+        } catch (err: any) {
+            setError(err.message);
+        } finally {
+            setIsSaving(false);
         }
     };
 
@@ -165,105 +163,70 @@ const CustomRugGenerator: React.FC = () => {
         <div>
             <header className="mb-8">
                 <h1 className="text-4xl font-bold text-gray-900 dark:text-white">Custom Rug Generator</h1>
-                <p className="mt-2 text-lg text-gray-500 dark:text-gray-400">Design unique rug designs with AI assistance.</p>
+                <p className="mt-2 text-lg text-gray-500 dark:text-gray-400">Design unique rug patterns with AI assistance.</p>
             </header>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Left column: Controls */}
-                <div>
-                    <div className="space-y-6">
-                        <div>
-                            <label className="text-lg font-semibold block mb-2">1. Describe your vision</label>
-                            <textarea
-                                value={prompt}
-                                onChange={(e) => setPrompt(e.target.value)}
-                                rows={4}
-                                placeholder="e.g., An art deco rug with geometric gold lines on a navy blue background, high pile."
-                                className="w-full p-3 bg-white dark:bg-gray-900/50 border border-gray-300 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors"
-                            />
-                        </div>
-                        <div>
-                            <label className="text-lg font-semibold block mb-2">2. Add a reference image (optional)</label>
-                            <div
-                                onDrop={onDrop}
-                                onDragOver={(e) => e.preventDefault()}
-                                className="relative w-full aspect-video border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg flex items-center justify-center text-center p-4 transition-colors hover:border-indigo-500 bg-white dark:bg-gray-900/50"
-                            >
-                                {!referenceImage ? (
-                                    <div className="text-gray-500 dark:text-gray-400">
-                                        <UploadIcon className="w-8 h-8 mx-auto mb-2" />
-                                        <p>Drag & drop an image here, or <label htmlFor="file-upload" className="text-indigo-500 font-semibold cursor-pointer hover:underline">browse files</label>.</p>
-                                        <input id="file-upload" type="file" className="hidden" onChange={onFileChange} accept="image/*" />
-                                    </div>
-                                ) : (
-                                    <>
-                                        <img src={referenceImage.preview} alt="Reference" className="max-h-full max-w-full rounded-md object-contain" />
-                                        <button onClick={() => setReferenceImage(null)} className="absolute -top-2 -right-2 p-1 bg-gray-800 text-white rounded-full hover:bg-red-500 transition-colors">
-                                            <XCircleIcon className="w-6 h-6" />
-                                        </button>
-                                    </>
-                                )}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                {/* Left: Form */}
+                <div className="lg:col-span-3 space-y-6">
+                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                        <h3 className="font-semibold mb-3">Design Specifications</h3>
+                        <div className="space-y-4">
+                            <input name="name" value={designSpecs.name} onChange={handleSpecChange} placeholder="Design Name" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                            <textarea name="description" value={designSpecs.description} onChange={handleSpecChange} placeholder="Description..." rows={2} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                            <select name="style" value={designSpecs.style} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Geometric</option><option>Abstract</option><option>Floral</option><option>Minimalist</option></select>
+                            <select name="material" value={designSpecs.material} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Wool</option><option>Jute</option><option>Synthetic</option></select>
+                            <select name="pile_height" value={designSpecs.pile_height} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Low</option><option>Medium</option><option>High</option></select>
+                             <select name="shape" value={designSpecs.shape} onChange={handleSpecChange} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"><option>Rectangle</option><option>Round</option><option>Runner</option></select>
+                            <div className="grid grid-cols-2 gap-2">
+                                <input type="number" name="width" value={designSpecs.dimensions.width} onChange={handleDimensionChange} placeholder="W (cm)" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                                <input type="number" name="length" value={designSpecs.dimensions.length} onChange={handleDimensionChange} placeholder="L (cm)" className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
                             </div>
                         </div>
-                        <div>
-                            <Button variant="primary" className="w-full text-lg" onClick={generateImage} disabled={isLoading}>
-                                <SparklesIcon className="w-5 h-5 mr-2" />
-                                {isLoading ? 'Generating...' : 'Generate Rug'}
-                            </Button>
+                    </div>
+                     <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                         <h3 className="font-semibold mb-3">AI Prompt</h3>
+                         <textarea name="ai_prompt" value={designSpecs.ai_prompt} onChange={handleSpecChange} placeholder="Describe the pattern..." rows={3} className="w-full p-2 bg-gray-50 dark:bg-gray-800 border rounded"/>
+                    </div>
+                </div>
+                
+                {/* Center: Output */}
+                <div className="lg:col-span-6">
+                    <div className="space-y-4">
+                        <div className="aspect-square bg-gray-100 dark:bg-black/20 border border-gray-200 dark:border-gray-800 rounded-xl flex items-center justify-center p-4">
+                            {isLoading && <div className="text-center"><p>Generating pattern...</p></div>}
+                            {!isLoading && generatedPattern && <img src={generatedPattern} alt="Generated rug pattern" className="max-h-full max-w-full rounded-lg object-contain"/>}
+                            {!isLoading && !generatedPattern && <div className="text-center text-gray-500"><RugIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/> <p>Your rug pattern will appear here</p></div>}
                         </div>
+                        <Button variant="primary" className="w-full text-lg" onClick={handleGenerate} disabled={isLoading}>
+                            <SparklesIcon className="w-5 h-5 mr-2" />{isLoading ? 'Generating...' : 'Generate Rug Pattern'}
+                        </Button>
                         {error && <p className="text-red-500 text-sm text-center">{error}</p>}
                     </div>
-                     {generatedImages.length > 0 && (
-                        <div className="content-enter-animation">
-                            <RugPriceCalculator onPriceChange={setEstimatedPrice} />
-                        </div>
-                     )}
                 </div>
 
-                {/* Right column: Output */}
-                <div className="flex flex-col items-center justify-between bg-gray-100 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 aspect-square">
-                    <div className="flex-grow w-full flex items-center justify-center relative min-h-0">
-                        {isLoading && generatedImages.length === 0 && (
-                            <div className="text-center">
-                                <svg className="animate-spin h-10 w-10 text-indigo-500 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                </svg>
-                                <p className="mt-4 text-gray-500 dark:text-gray-400">Generating your design...</p>
-                            </div>
-                        )}
-                        {!isLoading && !selectedImage && (
-                            <div className="text-center text-gray-500 dark:text-gray-400">
-                                <RugIcon className="w-16 h-16 mx-auto mb-4 opacity-50"/>
-                                <h3 className="text-xl font-semibold">Your rug design will appear here</h3>
-                                <p className="mt-1">Fill out the details to get started.</p>
-                            </div>
-                        )}
-                        {selectedImage && (
-                            <img src={selectedImage} alt="Generated rug" className="max-h-full max-w-full rounded-lg object-contain" />
-                        )}
+                {/* Right: Price & Save */}
+                <div className="lg:col-span-3 space-y-6">
+                    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4">
+                        <h3 className="font-semibold mb-3">Reference Images (up to 5)</h3>
+                        <label htmlFor="ref-upload-rug" className="cursor-pointer text-center block w-full p-4 border-2 border-dashed rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50"><UploadIcon className="w-6 h-6 mx-auto mb-1"/> Add Images</label>
+                        <input id="ref-upload-rug" type="file" multiple accept="image/*" className="hidden" onChange={e => handleImageUpload(e.target.files)} />
                     </div>
-                    
-                    {generatedImages.length > 0 && (
-                         <div className="flex-shrink-0 pt-4 w-full">
-                            <div className="flex items-center justify-center gap-2 p-2 bg-gray-200/50 dark:bg-black/20 rounded-lg">
-                                {generatedImages.map((image, index) => (
-                                    <button
-                                        key={index}
-                                        onClick={() => setSelectedImage(image)}
-                                        className={`w-16 h-16 rounded-md overflow-hidden border-2 transition-all ${selectedImage === image ? 'border-indigo-500' : 'border-transparent hover:border-gray-400'}`}
-                                    >
-                                        <img src={image} alt={`Variation ${index + 1}`} className="w-full h-full object-cover" />
-                                    </button>
-                                ))}
-                                {isLoading && generatedImages.length < 3 && (
-                                     <div className="w-16 h-16 rounded-md bg-gray-300 dark:bg-gray-700 flex items-center justify-center animate-pulse">
-                                        <svg className="animate-spin h-5 w-5 text-gray-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-                                     </div>
-                                 )}
-                            </div>
+                    <div className="bg-white dark:bg-gray-900/50 border border-gray-200 dark:border-gray-800 rounded-xl p-4 space-y-4">
+                        <h3 className="font-semibold">Pricing</h3>
+                        <Slider label="Pattern Complexity" value={complexity} setValue={setComplexity} min={1} max={10} step={1} />
+                        <Slider label="Designer Markup" value={markup} setValue={setMarkup} suffix="%" />
+                        <div className="text-sm space-y-2 pt-2 border-t dark:border-gray-700">
+                             <div className="flex justify-between"><span>Area:</span> <span className="font-medium">{priceBreakdown.area_sqm.toFixed(2)} m²</span></div>
+                             <div className="flex justify-between"><span>Cost/sqm:</span> <span className="font-medium">${priceBreakdown.cost_per_sqm.toFixed(2)}</span></div>
+                            <div className="flex justify-between"><span>Production Cost:</span> <span className="font-medium">${priceBreakdown.production_cost.toFixed(2)}</span></div>
+                            <div className="flex justify-between"><span>Designer Earning:</span> <span className="font-medium text-green-600 dark:text-green-400">${priceBreakdown.designer_earning.toFixed(2)}</span></div>
+                            <div className="flex justify-between text-base font-bold"><span>Retail Price:</span> <span>${priceBreakdown.retail_price.toFixed(2)}</span></div>
                         </div>
-                    )}
+                    </div>
+                    <Button variant="secondary" className="w-full" onClick={handleSave} disabled={isSaving || !generatedPattern}>
+                        {isSaving ? 'Saving...' : 'Save Design'}
+                    </Button>
                 </div>
             </div>
         </div>

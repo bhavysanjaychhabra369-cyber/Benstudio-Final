@@ -75,9 +75,9 @@ const AllProjectsPage: React.FC<AllProjectsPageProps> = ({ onSelectProject, onNe
         }
 
         return (
-             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                 {filteredProjects.map(project => (
-                    <ProjectCard key={project.name} project={project} onClick={() => onSelectProject(project)} />
+                    <ProjectCard key={project.id} project={project} onClick={() => onSelectProject(project)} />
                 ))}
             </div>
         );
